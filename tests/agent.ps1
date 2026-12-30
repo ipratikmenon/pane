@@ -41,7 +41,9 @@ $port = $site.Port; $app = "http://app.localhost:$port"; $bank = "http://bank.lo
 $script:good = 0; $script:failed = @(); $started = New-Object Collections.ArrayList
 [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
 
-function Check($name, [bool]$ok, $more = '') { if ($ok) { $script:good++; "ok   $name" } else { $script:failed += $name; "FAIL $name  $more" } }
+function Check($name, [bool]$ok, $more = '') { if ($ok) { $script:good++; "ok   $name" } else { $script:failed += $name; "FAIL $name  $more"; Tell "$name  $more" } }
+# On GitHub a failed check is also shown on the page of the run.
+function Tell($what) { if ($env:GITHUB_ACTIONS) { "::error::$("$what".Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))" } }
 function Until([scriptblock]$f, [double]$seconds = 10) { $e = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $e) { if (& $f) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
 function New-Folder { $f = Join-Path $work ([Guid]::NewGuid().ToString('N').Substring(0, 8)); New-Item -ItemType Directory "$f\filters" | Out-Null; Set-Content "$f\session.json" '{"agents":true,"no_reading":true}'; $f }
 function Open-Pane($folder, $url) { $p = Start-Process $exe -ArgumentList "--data `"$folder`" $url" -PassThru; $null = $p.Handle; [void]$started.Add($p); [void](Until { [Win]::Title($p.Id) -match ' - Pane$' } 15); $p }
@@ -111,7 +113,7 @@ try {
         Send $has 'type' @{ tab = $t; element = $note; text = 'winner' }; Send $not 'type' @{ tab = $t; element = $note; text = 'loser' }
         [void](Answer $has); $r = Answer $not
         Check 'TL-01 only its typing arrives' ($r -match '^LOCK_HELD' -and (Ask $has 'read' @{ tab = $t }) -match '"winner"') $r
-        $has.P.Kill(); $since = Get-Date; $r = Ask $not 'read' @{ tab = $t }
+        $has.P.Kill(); $has.P.WaitForExit(); $since = Get-Date; $r = Ask $not 'read' @{ tab = $t }
         Check "TL-02 a killed agent's lock is free ($([int]((Get-Date) - $since).TotalMilliseconds) ms)" ($r -match '"winner"') $r
 
         $r = Ask $not 'open' @{ url = "$app/pop" }; $t = Tab-Of $r; $r = Ask $not 'read' @{ tab = $t }; $count = ([regex]::Matches((Ask $not 'tabs'), '"tab":')).Count
@@ -212,7 +214,7 @@ try {
         $r = Ask $b 'open' @{ url = "$app/file.bin" }; Check 'VM-04 nor download' ($r -match 'cannot download') $r
 
         Check 'the folders were there' ($folders.Count -eq 2 -and @($folders | Where-Object { Test-Path $_ }).Count -eq 2) "$folders"
-        End-Agent $a; $b.P.Kill(); $since = Get-Date
+        End-Agent $a; $b.P.Kill(); $b.P.WaitForExit(); $since = Get-Date
         $gone = Until { -not ($folders | Where-Object { Test-Path $_ }) -and -not (Get-Process -Id $pa, $pb -ErrorAction SilentlyContinue) } 20
         Check "VM-01 after an end and after a kill nothing is left ($([Math]::Round(((Get-Date) - $since).TotalSeconds, 1)) s)" $gone (Get-ChildItem $folders -ErrorAction SilentlyContinue | Out-String)
         Check 'VM-01 no process is left' (Until { -not (Get-CimInstance Win32_Process -Property CommandLine | Where-Object { $_.CommandLine -match ($folders | ForEach-Object { [regex]::Escape($_) } | Select-Object -First 1) }) } 5)
@@ -251,7 +253,7 @@ try {
         Check 'HB-05 that is recorded too' (@((Record-Of $f) -match 'HANDOFF_ABORTED').Count -eq 2 -and (Whole $f))
         End-Pane $p
     }
-} finally {
+} catch { Tell "stopped: $_ $($_.ScriptStackTrace)"; throw } finally {
     # Only what this script started.
     foreach ($x in $started) { try { if (-not $x.HasExited) { $x.Kill() } } catch {} }
     $site.Stop(); $inner.Stop(); Start-Sleep 1

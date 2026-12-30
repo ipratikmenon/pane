@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$exe)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [Windows.Automation.AutomationElement]; $script:bad = 0
-function Check($name, [bool]$ok, $more = '') { if ($ok) { "ok   $name" } else { $script:bad++; "FAIL $name  $more" } }
+function Check($name, [bool]$ok, $more = '') { if ($ok) { "ok   $name" } else { $script:bad++; "FAIL $name  $more"; if ($env:GITHUB_ACTIONS) { "::error::$name  $more" } } }
 function Until([scriptblock]$f) { $e = (Get-Date).AddSeconds(12); while ((Get-Date) -lt $e) { try { if (& $f) { return $true } } catch {}; Start-Sleep -Milliseconds 200 }; $false }
 $data = Join-Path $env:TEMP "pane-access-$PID"; New-Item -ItemType Directory "$data\filters" | Out-Null; Set-Content "$data\session.json" '{"no_reading":true}'
 $page = Join-Path $data 'page.html'; Set-Content $page '<title>First page</title><h1>Words in the page</h1><button>Press me</button>'
@@ -33,6 +33,7 @@ try {
     $was = "$($t.Current.ToggleState)"; $t.Toggle(); Check 'a switch can be turned' (Until { $x = All | Where-Object { $_.Current.Name -match 'Block ads' } | Select-Object -Last 1; "$($x.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" -ne $was }) $was
     Press (Named 'Close First page' 'Button'); Check 'a tab closes' (Until { -not (Named 'First page' 'TabItem') })
 }
+catch { if ($env:GITHUB_ACTIONS) { "::error::stopped: $_ $($_.ScriptStackTrace -replace '\s+', ' ')" }; throw }
 finally {
     [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(12000)) { $p.Kill() }
     Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
