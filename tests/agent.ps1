@@ -187,6 +187,8 @@ try {
         End-Agent $a; End-Pane $p
     }
     if ($part -contains 'vm') {
+        # A secret of its own: the parts before kept theirs in ordinary browsers, which may write it down.
+        $old = $canary; $canary = "canary$([Guid]::NewGuid().ToString('N'))"; foreach ($k in @($site.Pages.Keys)) { $site.Pages[$k] = $site.Pages[$k].Replace($old, $canary) }
         $f = New-Folder; $a = New-Agent $f "--disposable --allow app.localhost:$port"; $b = New-Agent $f "--disposable --read-only --allow app.localhost:$port"
         Send $a 'open' @{ url = "$app/keep" }; Send $b 'open' @{ url = "$app/keep" }
         $ta = Tab-Of (Answer $a); $tb = Tab-Of (Answer $b); $r = Ask $a 'read' @{ tab = $ta }
