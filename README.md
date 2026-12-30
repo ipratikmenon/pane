@@ -72,3 +72,9 @@ The third and fourth open windows and use them by themselves. The last one needs
 | `press` | The reading engine. [How it works](press/README.md) |
 | `servo` | Servo as an engine for single sites |
 | `tests` | Agent mode and screen readers, tested against the real browser |
+
+## Licence
+
+[MIT](LICENSE). You may use, change and share Pane, also in closed products, as long as you keep the licence text.
+The libraries it is built with have licences of their own. One of them, `adblock`, is under MPL 2.0: who changes its
+files and shares the result has to share those files too.

@@ -2,6 +2,7 @@
 name = "pane-browser"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "A small, private web browser for Windows"
 
 # Its own workspace: the other crates build on their own.

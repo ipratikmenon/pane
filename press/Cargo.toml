@@ -2,6 +2,7 @@
 name = "pane-press"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "A page engine for reading: compiles a page to a flat list and prints it"
 
 # Its own workspace: nothing else in the repo sees this crate.

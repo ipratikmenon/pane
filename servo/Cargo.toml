@@ -2,6 +2,7 @@
 name = "pane-servo"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "Servo as an optional engine for Pane"
 
 # Its own workspace: Servo takes ten minutes to build, and Pane works without it.
