@@ -22,6 +22,37 @@ engine, press, and by Microsoft's WebView2.
 **Open to build on.** You are welcome to build on top of Pane: fork it, change it, and send ideas or changes
 through issues and pull requests.
 
+## How much it needs
+
+Memory, all processes of the browser together:
+
+| Open | Pane | Pane, WebView2 only | Microsoft Edge |
+| --- | --- | --- | --- |
+| A Wikipedia article | **21 MB** | 178 MB | 234 MB |
+| A chapter of the Rust book | **18 MB** | 124 MB | 184 MB |
+| BBC News | **24 MB** | 211 MB | 520 MB |
+| Ten Wikipedia articles in tabs | **85 MB** | 336 MB | 806 to 908 MB |
+| YouTube | 323 MB | 325 MB | 421 MB |
+
+Time from starting the program until the page is seen:
+
+| Open | Pane | Pane, WebView2 only | Microsoft Edge |
+| --- | --- | --- | --- |
+| A Wikipedia article | **1.1 s** | 4.5 s | 3.8 s |
+| A chapter of the Rust book | **0.8 s** | 3.6 s | 3.7 s |
+| BBC News | **1.0 s** | 3.9 s | 3.0 s |
+| YouTube | 5.1 s | **3.6 s** | 4.1 s |
+
+- **The gain is for pages to read.** They open in press, which runs no scripts. Sites that need the full engine, like
+  YouTube, use WebView2 and take longer to open, because Pane tries press first.
+- press gets about half of the web standards tests right that it was given, so some pages look different in it. F8 moves
+  a site to the full engine. See [COMPLIANCE.md](COMPLIANCE.md).
+- Pane blocks advertisements and Edge does not. That is part of the difference, above all on BBC News.
+
+Measured on 30 December 2026 with `tests/bench.ps1`, middle of three runs, on a laptop with a Core Ultra 5 226V, 16 GB
+and Windows 11, with live pages. Edge was version 159, with a new profile and signed out, and was measured right after
+Pane. The laptop was on battery when Pane's turn began and on its charger for Edge's, which can only have helped Edge. Memory is the private working set 8 seconds after the page shows, or 12 seconds after the last tab was opened.
+
 ## Build
 
 Needs Rust and the C++ build tools of Visual Studio.
@@ -60,8 +91,10 @@ and `pane-browser --check-record FILE` tells whether a line was changed.
     cargo run --release --manifest-path press\Cargo.toml --example fuzz 1 60
     powershell -ExecutionPolicy Bypass -File tests\guided.ps1
     cargo run --release --manifest-path press\Cargo.toml --example wpt CHECKOUT 0 1 css/CSS2
+    powershell -ExecutionPolicy Bypass -File tests\bench.ps1 -exe target\release\pane-browser.exe
 
-The third and fourth open windows and use them by themselves. The last one needs a checkout of the
+The third and fourth open windows and use them by themselves. So does the last one, which
+measures memory and time next to Edge: leave the computer alone while it runs. The one before it needs a checkout of the
 [Web Platform Tests](https://github.com/web-platform-tests/wpt).
 
 ## Parts
