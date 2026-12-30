@@ -14,6 +14,11 @@ A small, private web browser for Windows, written in Rust. The program is one fi
 
 What has been tested and what has not is in [COMPLIANCE.md](COMPLIANCE.md). Read it before you rely on Pane.
 
+**Coming soon: Mac and Linux.** Today Pane runs on Windows only.
+
+**Open to build on.** You are welcome to build on top of Pane: fork it, change it, and send ideas or changes
+through issues and pull requests.
+
 ## Build
 
 Needs Rust and the C++ build tools of Visual Studio.
