@@ -360,7 +360,7 @@ pub fn update(a: &App, menu: &NSMenu) {
             m.put("Enter Full Screen", "f", CMD | NSEventModifierFlags::Control, Act::Cmd(Cmd::Expand), true);
         }
         "History" => {
-            m.cmd("Back", "[", CMD, Cmd::Back, a.core.borrow().can_back());
+            m.cmd("Back", "[", CMD, Cmd::Back, a.core.borrow().can_go_back());
             m.cmd("Forward", "]", CMD, Cmd::Forward, a.core.borrow().tab().forward);
             // As in Safari, where the page has no use for these keys.
             for (k, c) in [("\u{F702}", Cmd::Back), ("\u{F703}", Cmd::Forward)] {
@@ -441,7 +441,7 @@ pub fn for_reading(_: MainThreadMarker, id: TabId, link: Option<String>, sel: Op
         m.line();
     }
     if link.is_none() && sel.is_none() {
-        m.act("Back", Act::Cmd(Cmd::Back), history.0 || a.core.borrow().can_back());
+        m.act("Back", Act::Cmd(Cmd::Back), history.0 || a.core.borrow().can_go_back());
         m.act("Forward", Act::Cmd(Cmd::Forward), history.1);
         m.act("Reload", Act::Cmd(Cmd::Reload), true);
         m.line();

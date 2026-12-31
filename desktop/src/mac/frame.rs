@@ -645,7 +645,7 @@ impl Frame {
         }
         let page = !t.url.is_empty();
         let (on, lit) = match h {
-            Hit::Back => (core.can_back(), false),
+            Hit::Back => (core.can_go_back(), false),
             Hit::Forward => (t.forward, false),
             Hit::Reload => (page, false),
             Hit::Engine => (page, page && t.kind == Kind::Press),
