@@ -17,8 +17,6 @@ shot() {
   [ -s "$OUT/$name.png" ] || { echo "NO PICTURE: $name"; bad=1; }
 }
 shot newspaper https://en.wikipedia.org/wiki/Newspaper
-echo "== again"; for i in $(seq 25); do "$P" --shot /tmp/n.png --stats https://en.wikipedia.org/wiki/Newspaper 2>&1 | grep -oE 'FAILED.*|selectors.*'; done | sort | uniq -c
-echo "== sheets"; for i in $(seq 12); do press/target/release/examples/sheets https://en.wikipedia.org/wiki/Newspaper; done | sort | uniq -c
 shot newspaper2x --scale 2 --size 1600x1200 https://en.wikipedia.org/wiki/Newspaper
 shot book https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
 shot book-dark --dark --tall 1800 https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html

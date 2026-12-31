@@ -966,7 +966,7 @@ impl Loader {
         }
         let (tx, stop, page) = (tx.clone(), self.stop.clone(), page.to_string());
         net::spawn(true, move || {
-            let b = net::get(&u, What::Css, &page, &stop).inspect_err(|e| if cfg!(unix) { eprintln!("FAILED sheet {e} {u}") }).ok().map(|(h, b)| Blob::new(b, h.gz, &h.ctype));
+            let b = net::get(&u, What::Css, &page, &stop).ok().map(|(h, b)| Blob::new(b, h.gz, &h.ctype));
             let _ = tx.send((u, b));
         });
         1
