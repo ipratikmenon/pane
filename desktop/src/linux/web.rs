@@ -405,7 +405,7 @@ fn permission(v: &WebView, r: &PermissionRequest) -> bool {
             Some(Choice::Block) => return r.deny(),
             None => {}
         }
-        a.ask(&text, "Pane remembers the answer for this site.", "Allow", move |a, yes| {
+        a.ask(&text, "Pane remembers the answer for this site.", "Block", "Allow", move |a, yes| {
             // Closing the question is no answer, so it is not kept.
             let Some(yes) = yes else { return r.deny() };
             a.core.borrow_mut().store.sites.entry(key).or_default().permissions.insert(name, if yes { Choice::Allow } else { Choice::Block });

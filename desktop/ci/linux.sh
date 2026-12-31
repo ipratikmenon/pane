@@ -7,21 +7,35 @@ grep PRETTY /etc/os-release
 
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
-  libfontconfig-dev libfreetype-dev libharfbuzz-dev libcurl4-openssl-dev libssl-dev \
   xvfb xauth openbox picom xdotool imagemagick x11-utils python3 dbus desktop-file-utils dpkg-dev at-spi2-core adwaita-icon-theme \
-  fonts-dejavu-core fonts-liberation fonts-noto-core >/dev/null
+  fontconfig fonts-dejavu-core fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji >/dev/null
 pkg-config --modversion gtk4 webkitgtk-6.0
 
 cargo test --manifest-path press/Cargo.toml
 cargo test --manifest-path desktop/Cargo.toml
-cargo build --release --manifest-path desktop/Cargo.toml
 
 # ---- The package ----
-bin=desktop/target/release/pane
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -1)
-desktop-file-validate desktop/linux/pane.desktop
 work=$(mktemp -d)
 chmod 755 "$work"
+# Built among older libraries than those here: a program starts with newer ones, not with older ones.
+mkdir -p "$work/shlibs/debian"
+printf 'Source: pane\n\nPackage: pane\nArchitecture: amd64\n' > "$work/shlibs/debian/control"
+docker run --rm -v "$PWD:$PWD" -v "$HOME:$HOME" -v "$work:$work" -w "$PWD" -e HOME="$HOME" -e PATH="$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin" -e WORK="$work" ubuntu:24.04 bash -euo pipefail -c '
+  export DEBIAN_FRONTEND=noninteractive CARGO_TERM_COLOR=never
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends build-essential pkg-config ca-certificates libgtk-4-dev libwebkitgtk-6.0-dev dpkg-dev xvfb xauth fonts-dejavu-core >/dev/null 2>&1
+  pkg-config --modversion gtk4 webkitgtk-6.0
+  cargo build --release --manifest-path desktop/Cargo.toml --target-dir desktop/target/old
+  # Reads out of the program which libraries it needs, and from which version on.
+  here=$PWD
+  (cd "$WORK/shlibs" && dpkg-shlibdeps -O -e"$here/desktop/target/old/release/pane" | sed -n "s/^shlibs:Depends=//p" > needs)
+  s=0; timeout 6 xvfb-run -a desktop/target/old/release/pane --private || s=$?
+  test $s = 124 && echo "ok  it starts on Ubuntu 24.04"
+'
+sudo chown -R "$(id -u):$(id -g)" desktop/target "$HOME/.cargo" "$work"
+bin=desktop/target/old/release/pane
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -1)
+desktop-file-validate desktop/linux/pane.desktop
 convert assets/logo.png -background none -resize 256x256 -gravity center -extent 256x256 -strip "$work/pane.png"
 
 tarball="$work/pane-linux-x86_64"
@@ -35,10 +49,7 @@ install -Dm644 desktop/linux/pane.desktop "$deb/usr/share/applications/pane.desk
 install -Dm644 "$work/pane.png" "$deb/usr/share/icons/hicolor/256x256/apps/pane.png"
 install -Dm644 LICENSE "$deb/usr/share/doc/pane/copyright"
 install -Dm644 desktop/linux/apparmor "$deb/etc/apparmor.d/pane"
-# Reads out of the program which libraries it needs, and from which version on.
-mkdir -p "$work/shlibs/debian"
-printf 'Source: pane\n\nPackage: pane\nArchitecture: amd64\n' > "$work/shlibs/debian/control"
-needs=$(cd "$work/shlibs" && dpkg-shlibdeps -O -e"$deb/usr/bin/pane" | sed -n 's/^shlibs:Depends=//p')
+needs=$(cat "$work/shlibs/needs")
 test -n "$needs"
 mkdir -p "$deb/DEBIAN"
 cat > "$deb/DEBIAN/control" <<EOF

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 
-use super::frame::{icon, icon_button, label, name, path, tile};
+use super::frame::{icon, icon_button, label, path, tile};
 use super::{with, App};
 use crate::core::{Core, TabId};
 use crate::keys::{self, Cmd};
@@ -108,6 +108,8 @@ impl TabMenu {
         let has_search = lines.contains(&Line::Search);
         let turned = self.search.is_visible() != has_search;
         self.search.set_visible(has_search);
+        // An empty list would still take some room.
+        self.scroll.set_visible(has_search);
         let mut rows = Vec::new();
         let mut to = &self.above;
         for l in &lines {
@@ -162,7 +164,7 @@ impl TabMenu {
                     Icon::None => "",
                 };
                 row.append(&icon(p, 18));
-                row.append(&label(text, "title"));
+                row.append(&label(text, "words"));
                 let b = button(&[], &row);
                 b.set_sensitive(*on);
                 if *on {
@@ -173,7 +175,7 @@ impl TabMenu {
             Line::Rule => gtk::Separator::new(gtk::Orientation::Horizontal).upcast(),
             Line::Search => gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(),
             Line::Head { text, open, pick } => {
-                let t = label(text, "title");
+                let t = label(text, "words");
                 t.set_hexpand(true);
                 row.append(&t);
                 row.append(&icon(if *open { path::UP } else { path::DOWN }, 16));
@@ -185,7 +187,7 @@ impl TabMenu {
             Line::Page { title, site, below, pick, extra, chosen } => {
                 row.append(&tile(a, site));
                 let words = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).valign(gtk::Align::Center).build();
-                words.append(&label(title, "title"));
+                words.append(&label(title, "words"));
                 words.append(&label(below, "below"));
                 row.append(&words);
                 let b = button(if *chosen { &["page", "chosen"] } else { &["page"] }, &row);
@@ -245,6 +247,13 @@ impl TabMenu {
     pub fn close(&self) {
         self.pop.popdown();
     }
+
+    /// Before the window goes.
+    pub fn leave(&self) {
+        if self.pop.parent().is_some() {
+            self.pop.unparent();
+        }
+    }
 }
 
 // ---- Menus of commands ----
@@ -284,7 +293,7 @@ pub fn actions(a: &App) {
         x.connect_activate(move |_, _| with(|a| f(a)));
         w.add_action(&x);
     };
-    plain("clear", |a| a.ask("Clear cookies and all that sites have stored?", "You will be signed out everywhere. Bookmarks, history and tabs stay.", "Clear", |a, yes| {
+    plain("clear", |a| a.ask("Clear cookies and all that sites have stored?", "You will be signed out everywhere. Bookmarks, history and tabs stay.", "Cancel", "Clear", |a, yes| {
         if yes == Some(true) {
             a.clear();
         }
@@ -521,7 +530,7 @@ pub fn tab_menu(on: &gtk::Widget, x: f64, y: f64, id: TabId) {
 pub fn ask_name(a: &App, now: &str) {
     let w = gtk::Window::builder().title("Name this workspace").transient_for(&a.ui.window).modal(true).resizable(false).css_classes(["ask"]).build();
     let e = gtk::Entry::builder().text(now).width_chars(30).activates_default(true).build();
-    name(&e, "Name of the workspace");
+    e.update_property(&[gtk::accessible::Property::Label("Name of the workspace")]);
     let ok = gtk::Button::builder().label("Save").css_classes(["suggested-action"]).build();
     let no = gtk::Button::with_label("Cancel");
     let row = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();

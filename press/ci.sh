@@ -17,6 +17,7 @@ shot() {
   [ -s "$OUT/$name.png" ] || { echo "NO PICTURE: $name"; bad=1; }
 }
 shot newspaper https://en.wikipedia.org/wiki/Newspaper
+echo "== sheets"; for i in $(seq 12); do press/target/release/examples/sheets https://en.wikipedia.org/wiki/Newspaper; done | sort | uniq -c
 shot newspaper2x --scale 2 --size 1600x1200 https://en.wikipedia.org/wiki/Newspaper
 shot book https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
 shot book-dark --dark --tall 1800 https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
@@ -28,6 +29,7 @@ cat > /tmp/type.html <<'END'
 <p style="font-family:monospace">monospace: The quick brown fox jumps over. <b>Bold</b> <i>italic</i> <b><i>both</i></b> 0123456789</p>
 <p style="font-family:system-ui">system-ui: The quick brown fox jumps over the lazy dog. <b>Bold</b> <span style="font-weight:600">600</span> <span style="font-weight:300">300</span> <i>italic</i> 0123456789</p>
 <p style="font-family:Arial">Arial. <span style="font-family:Georgia">Georgia.</span> <span style="font-family:'Times New Roman'">Times New Roman.</span> <span style="font-family:'Courier New'">Courier New.</span> <span style="font-family:Verdana">Verdana.</span></p>
+<p style="font-family:'Ubuntu Sans',Avenir Next">Ubuntu Sans or Avenir Next: The quick brown fox. <b>Bold</b> <span style="font-weight:300">300</span> <i>italic</i></p>
 <p>Ελληνικά, Русский, Tiếng Việt, čšžđ, ½ × ÷ ≠ ≤ ∞ → ← ↑ ↓ ▾ ▲ • – — “quotes” ‘one’ … € £ ¥ ₹ © ® ™</p>
 <p>漢字とひらがな、カタカナ。 中文简体，繁體。 한국어 텍스트. <b>漢字 太字 한국어</b> <i>漢字 斜体</i></p>
 <p>Emoji: 😀 🎉 👍 🚀 ❤️ ✔ ✅ ☺ ☎ ★ ☆ ♥ ⚠ <span style="font-size:32px">😀🚀</span></p>
@@ -39,6 +41,12 @@ cat > /tmp/type.html <<'END'
 END
 shot type --force --tall 760 --size 900x760 /tmp/type.html
 shot type2x --force --scale 2 --tall 1520 --size 1800x1520 /tmp/type.html
+if [ "$(uname)" = Linux ]; then
+  # A system whose emoji are drawings, not pictures.
+  mkdir -p /tmp/colr && curl -fsSL -o /tmp/colr/emoji.ttf https://github.com/google/fonts/raw/main/ofl/notocoloremoji/NotoColorEmoji-Regular.ttf || echo "no font to test"
+  echo '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>/tmp/colr</dir><dir>/usr/share/fonts/truetype/dejavu</dir><cachedir>/tmp/colr/cache</cachedir></fontconfig>' > /tmp/colr/fonts.conf
+  FONTCONFIG_FILE=/tmp/colr/fonts.conf shot colr --force --scale 2 --tall 1520 --size 1800x1520 /tmp/type.html
+fi
 echo "== certificates"
 for u in https://expired.badssl.com/ https://self-signed.badssl.com/ https://wrong.host.badssl.com/ https://untrusted-root.badssl.com/; do
   "$P" --shot /tmp/no.png "$u"; [ $? = 1 ] || { echo "ACCEPTED: $u"; bad=1; }

@@ -162,7 +162,7 @@ impl TabItem {
         picture.add_named(&icon(path::GLOBE, 18), Some("globe"));
         picture.add_named(&image, Some("image"));
         picture.add_named(&gtk::Spinner::builder().spinning(true).build(), Some("spin"));
-        let title = label("", "title");
+        let title = label("", "words");
         title.set_hexpand(true);
         title.set_margin_end(22);
         title.set_max_width_chars(17);
@@ -329,7 +329,7 @@ impl Frame {
         top.add_css_class("top");
         let inner = row();
         inner.append(&icon(path::PLUS, 18));
-        inner.append(&label("New tab", "title"));
+        inner.append(&label("New tab", "words"));
         let wide = gtk::Button::builder().child(&inner).css_classes(["wide"]).hexpand(true).focus_on_click(false).build();
         name(&wide, "New tab (Ctrl+T)");
         press(&wide, Cmd::NewTab);
@@ -382,7 +382,7 @@ impl Frame {
         let toast = row();
         toast.add_css_class("toast");
         (toast.set_halign(gtk::Align::Center), toast.set_valign(gtk::Align::End), toast.set_margin_bottom(22), toast.set_visible(false));
-        let toast_text = label("", "title");
+        let toast_text = label("", "words");
         toast_text.set_max_width_chars(70);
         toast_text.set_margin_end(8);
         let toast_open = gtk::Button::builder().label("Open folder").css_classes(["text"]).build();
@@ -495,7 +495,7 @@ impl Frame {
             let words = gtk::Box::new(gtk::Orientation::Vertical, 0);
             words.set_hexpand(true);
             words.set_valign(gtk::Align::Center);
-            words.append(&label(if title.is_empty() { url } else { title }, "title"));
+            words.append(&label(if title.is_empty() { url } else { title }, "words"));
             words.append(&label(url, "below"));
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
             row.append(&tile(a, site(url)));

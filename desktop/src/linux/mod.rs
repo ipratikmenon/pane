@@ -285,6 +285,7 @@ impl App {
     fn end(&self) {
         if !self.done.replace(true) {
             self.core.borrow_mut().save();
+            self.tab_menu.leave();
             self.app.quit();
         }
     }
@@ -620,12 +621,12 @@ impl App {
 
     // ---- Questions ----
 
-    /// Asks one thing at a time: a second question meanwhile is answered with nothing.
-    pub fn ask(&self, what: &str, more: &str, yes: &str, then: impl FnOnce(&App, Option<bool>) + 'static) {
+    /// Asks one thing at a time: a second question meanwhile is answered with nothing, as is one that is closed.
+    pub fn ask(&self, what: &str, more: &str, no: &str, yes: &str, then: impl FnOnce(&App, Option<bool>) + 'static) {
         if self.asking.replace(true) {
             return then(self, None);
         }
-        let d = gtk::AlertDialog::builder().message(what).detail(more).buttons(["Cancel", yes]).cancel_button(0).default_button(0).modal(true).build();
+        let d = gtk::AlertDialog::builder().message(what).detail(more).buttons([no, yes]).default_button(0).modal(true).build();
         d.choose(Some(&self.ui.window), None::<&gio::Cancellable>, move |r| with(|a| {
             a.asking.set(false);
             then(a, r.ok().map(|n| n == 1));
@@ -637,7 +638,7 @@ impl App {
         let url = url.to_string();
         let kind = url.split(':').next().unwrap_or("").to_string();
         let shown: String = url.chars().take(120).collect();
-        self.ask(&format!("Open this {kind} link with another program?"), &shown, "Open", move |a, yes| {
+        self.ask(&format!("Open this {kind} link with another program?"), &shown, "Cancel", "Open", move |a, yes| {
             if yes == Some(true) {
                 gtk::UriLauncher::new(&url).launch(Some(&a.ui.window), None::<&gio::Cancellable>, |r| {
                     if r.is_err() {

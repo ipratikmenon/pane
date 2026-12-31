@@ -66,8 +66,8 @@ fn open(dir: &Path) -> UserContentFilterStore {
 
 /// The helper process. Tries all the lists first.
 pub fn make(filters: &Path) -> io::Result<()> {
-    // No window is opened here, so GTK need not reach a screen.
-    unsafe { gtk::set_initialized() };
+    // No window is opened here, but WebKit's functions want it.
+    gtk::init().map_err(io::Error::other)?;
     let lists: Vec<String> = (0..2).filter_map(|i| fs::read_to_string(filters.join(format!("list{i}.txt"))).ok()).collect();
     let store = open(&folder(filters));
     let _ = fs::remove_file(mark(filters));

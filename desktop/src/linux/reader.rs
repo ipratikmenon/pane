@@ -113,7 +113,7 @@ impl Reader {
         });
         let area = gtk::DrawingArea::builder().hexpand(true).vexpand(true).focusable(true).accessible_role(gtk::AccessibleRole::Document).build();
         let bar = gtk::Adjustment::default();
-        let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let root = gtk::Box::builder().css_classes(["reader"]).build();
         root.append(&area);
         root.append(&gtk::Scrollbar::new(gtk::Orientation::Vertical, Some(&bar)));
         let s = State { v, goal: 0.0, pos: 0.0, down: None, dragged: false, icon: String::new(), title: String::new() };
@@ -156,7 +156,8 @@ impl Reader {
             } else if c.unit() == gdk::ScrollUnit::Wheel {
                 r.by(dy as f32 * 110.0);
             } else {
-                r.jump(r.s.borrow().v.top() as f32 + (dy * r.scale()) as f32);
+                let top = r.s.borrow().v.top() as f32;
+                r.jump(top + (dy * r.scale()) as f32);
             }
             glib::Propagation::Stop
         });

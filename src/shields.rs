@@ -6,14 +6,22 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use adblock::lists::{FilterSet, ParseOptions};
 use adblock::request::Request;
 use adblock::Engine;
-#[cfg(unix)]
-use press::mem::Mapped;
+#[cfg(windows)]
+use windows::core::HSTRING;
+#[cfg(windows)]
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
+use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
+#[cfg(windows)]
+use windows::Win32::System::Memory::*;
 
 const LISTS: [&str; 2] = [
     "https://easylist.to/easylist/easylist.txt",
@@ -312,37 +320,18 @@ pub fn is_stale(dir: &Path) -> bool {
     age.is_none_or(|a| a > MAX_AGE)
 }
 
-#[cfg(windows)]
-fn download(url: &str, tmp: &Path) -> Result<String, String> {
-    use windows::core::HSTRING;
-    use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
-    unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(tmp), 0, None) }
-        .map_err(|e| format!("{url}: {e}"))?;
-    let text = fs::read_to_string(tmp).map_err(|e| e.to_string());
-    let _ = fs::remove_file(tmp);
-    text
-}
-
-/// The addresses are encrypted ones, and `press` never goes on from such a one to an unsafe one.
-#[cfg(unix)]
-fn download(url: &str, _tmp: &Path) -> Result<String, String> {
-    let (h, b) = press::net::get(url, press::net::What::Page, "", &Default::default()).map_err(|e| format!("{url}: {e}"))?;
-    let b = if h.gz { press::compile::unpack(&b) } else { b };
-    String::from_utf8(b).map_err(|e| e.to_string())
-}
-
 /// The helper process: download, compile, store, exit.
 pub fn update(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut set = FilterSet::new(false);
     for (i, url) in LISTS.iter().enumerate() {
-        let text = download(url, &dir.join(format!("list{i}.tmp")))?;
+        let text = download(url, &dir.join(format!("list{i}.tmp"))).map_err(|e| format!("{url}: {e}"))?;
         // A captive portal or error page is not a filter list.
         if !text.starts_with("[Adblock") {
             return Err(format!("{url}: not a filter list"));
         }
         // WebKit wants the rules in a form of its own, which the window makes from the list.
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         fs::write(dir.join(format!("list{i}.txt")), &text).map_err(|e| e.to_string())?;
         set.add_filter_list(text, ParseOptions::default());
     }
@@ -352,7 +341,7 @@ pub fn update(dir: &Path) -> Result<(), String> {
     let tmp = dir.join("compiled.tmp");
     fs::write(&tmp, data).map_err(|e| e.to_string())?;
     fs::rename(&tmp, dir.join(format!("{stamp:012}.filters"))).map_err(|e| e.to_string())?;
-    // On Windows the one the browser is using now is locked; the next update removes it.
+    // The one the browser is using now is locked; the next update removes it.
     for p in old {
         let _ = fs::remove_file(p);
     }
@@ -360,54 +349,91 @@ pub fn update(dir: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-use mapped::Mapped;
+fn download(url: &str, tmp: &Path) -> Result<String, String> {
+    unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(tmp), 0, None) }.map_err(|e| e.to_string())?;
+    let text = fs::read_to_string(tmp).map_err(|e| e.to_string());
+    let _ = fs::remove_file(tmp);
+    text
+}
 
-/// A file as memory, on Windows. The one for the other systems is in `press`.
+#[cfg(unix)]
+fn download(url: &str, _: &Path) -> Result<String, String> {
+    use press::net::{get, What};
+    let (h, b) = get(url, What::Page, "", &std::sync::atomic::AtomicBool::new(false))?;
+    String::from_utf8(if h.gz { press::compile::unpack(&b) } else { b }).map_err(|e| e.to_string())
+}
+
 #[cfg(windows)]
-mod mapped {
-    use std::fs;
-    use std::os::windows::io::AsRawHandle;
-    use std::path::Path;
+struct Mapped {
+    ptr: MEMORY_MAPPED_VIEW_ADDRESS,
+    len: usize,
+}
 
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Memory::*;
+#[cfg(unix)]
+struct Mapped {
+    ptr: *mut std::ffi::c_void,
+    len: usize,
+}
 
-    pub struct Mapped {
-        ptr: MEMORY_MAPPED_VIEW_ADDRESS,
-        len: usize,
+#[cfg(unix)]
+extern "C" {
+    fn mmap(at: *mut std::ffi::c_void, len: usize, prot: i32, flags: i32, fd: i32, from: i64) -> *mut std::ffi::c_void;
+    fn munmap(at: *mut std::ffi::c_void, len: usize) -> i32;
+}
+
+// SAFETY: a read-only mapping has no thread affinity.
+unsafe impl Send for Mapped {}
+unsafe impl Sync for Mapped {}
+
+#[cfg(unix)]
+impl Mapped {
+    fn open(path: &Path) -> Option<Self> {
+        use std::os::fd::AsRawFd;
+        let file = fs::File::open(path).ok()?;
+        let len = file.metadata().ok()?.len() as usize;
+        if len == 0 {
+            return None;
+        }
+        // Read only (1), and private to this process (2). The mapping outlives the open file.
+        let ptr = unsafe { mmap(std::ptr::null_mut(), len, 1, 2, file.as_raw_fd(), 0) };
+        (ptr as isize != -1).then_some(Self { ptr, len })
     }
+}
 
-    // SAFETY: a read-only mapping has no thread affinity.
-    unsafe impl Send for Mapped {}
-    unsafe impl Sync for Mapped {}
-
-    impl Mapped {
-        pub fn open(path: &Path) -> Option<Self> {
-            let file = fs::File::open(path).ok()?;
-            let len = file.metadata().ok()?.len() as usize;
-            if len == 0 {
-                return None;
-            }
-            unsafe {
-                let map = CreateFileMappingW(HANDLE(file.as_raw_handle()), None, PAGE_READONLY, 0, 0, None).ok()?;
-                let ptr = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
-                let _ = CloseHandle(map);
-                (!ptr.Value.is_null()).then_some(Self { ptr, len })
-            }
+#[cfg(windows)]
+impl Mapped {
+    fn open(path: &Path) -> Option<Self> {
+        let file = fs::File::open(path).ok()?;
+        let len = file.metadata().ok()?.len() as usize;
+        if len == 0 {
+            return None;
+        }
+        unsafe {
+            let map = CreateFileMappingW(HANDLE(file.as_raw_handle()), None, PAGE_READONLY, 0, 0, None).ok()?;
+            let ptr = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
+            let _ = CloseHandle(map);
+            (!ptr.Value.is_null()).then_some(Self { ptr, len })
         }
     }
+}
 
-    impl AsRef<[u8]> for Mapped {
-        fn as_ref(&self) -> &[u8] {
-            unsafe { std::slice::from_raw_parts(self.ptr.Value.cast(), self.len) }
-        }
+impl AsRef<[u8]> for Mapped {
+    fn as_ref(&self) -> &[u8] {
+        #[cfg(windows)]
+        let ptr = self.ptr.Value;
+        #[cfg(unix)]
+        let ptr = self.ptr;
+        unsafe { std::slice::from_raw_parts(ptr.cast(), self.len) }
     }
+}
 
-    impl Drop for Mapped {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = UnmapViewOfFile(self.ptr);
-            }
+impl Drop for Mapped {
+    fn drop(&mut self) {
+        unsafe {
+            #[cfg(windows)]
+            let _ = UnmapViewOfFile(self.ptr);
+            #[cfg(unix)]
+            munmap(self.ptr, self.len);
         }
     }
 }
