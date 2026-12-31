@@ -191,7 +191,7 @@ impl App {
 
     /// A line of the tab menu.
     pub fn pick(&self, p: Pick) {
-        if !Core::stays(p) {
+        if !p.stays() {
             self.tab_menu.close();
         }
         self.tell(|c| c.pick(p));

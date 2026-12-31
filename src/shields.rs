@@ -23,7 +23,7 @@ use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
 #[cfg(windows)]
 use windows::Win32::System::Memory::*;
 
-const LISTS: [&str; 2] = [
+pub const LISTS: [&str; 2] = [
     "https://easylist.to/easylist/easylist.txt",
     "https://easylist.to/easylist/easyprivacy.txt",
 ];

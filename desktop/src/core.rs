@@ -471,11 +471,6 @@ impl Core {
         })
     }
 
-    /// Whether the tab menu stays open after this choice.
-    pub fn stays(p: Pick) -> bool {
-        matches!(p, Pick::Spaces | Pick::FoldOpen | Pick::FoldClosed | Pick::CloseTab(_) | Pick::ForgetClosed | Pick::DropSpace(_))
-    }
-
     /// A line of the tab menu was pressed, or the button at its end.
     pub fn pick(&mut self, p: Pick) -> Vec<Do> {
         let armed = self.look.armed.take();

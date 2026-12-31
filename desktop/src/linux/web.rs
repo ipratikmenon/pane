@@ -264,6 +264,10 @@ impl Web {
             if e.matches(NetworkError::Cancelled) || e.matches(PolicyError::FrameLoadInterruptedByPolicyChange) {
                 return false;
             }
+            // The rest of a page that was refused. It must not cover the reason.
+            if e.matches(gio::IOErrorEnum::Cancelled) {
+                return true;
+            }
             sorry(v, url, "This page cannot be opened", e.message());
             true
         });

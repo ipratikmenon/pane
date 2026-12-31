@@ -26,6 +26,19 @@ libc = "0.2"
 adblock = { version = "0.14", default-features = false, features = ["content-blocking"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Its checks do not know the stand-ins that WebKit hands out for some objects, and end the program.
+objc2 = { version = "0.6", features = ["disable-encoding-assertions"] }
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-web-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-quartz-core = "0.3"
+block2 = "0.6"
+dispatch2 = "0.3"
+libc = "0.2"
+# Turns the lists into rules for WebKit.
+adblock = { version = "0.14", default-features = false, features = ["content-blocking"] }
 
 [profile.release]
 opt-level = 3
