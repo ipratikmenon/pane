@@ -489,7 +489,10 @@ impl App {
         window.setContentView(Some(&frame));
         window.setDelegate(Some(boss.as_window_delegate()));
 
-        let core = Core::new(o.data.clone(), o.private);
+        // The core has a tab from here on, before anything is drawn.
+        let mut core = Core::new(o.data.clone(), o.private);
+        let early = EARLY.take();
+        let begin = core.start(o.open.as_deref().or(early.first().map(String::as_str)));
         let a = Rc::new(App {
             mtm, guard: reading::guard(o.data.clone()), data: o.data, private: o.private, core: RefCell::new(core), window, frame, stage, field, boss,
             dark: Cell::new(dark_now(&n)), engine: OnceCell::new(), webs: RefCell::default(), pages: RefCell::default(), leaving: RefCell::default(), states: RefCell::default(),
@@ -506,10 +509,7 @@ impl App {
         #[allow(deprecated)]
         n.activateIgnoringOtherApps(true);
 
-        let early = EARLY.take();
-        let first = o.open.as_deref().or(early.first().map(String::as_str));
-        let v = a.core.borrow_mut().start(first);
-        a.act(v);
+        a.act(begin);
         for u in early.iter().skip(usize::from(o.open.is_none())) {
             a.open(u);
         }
