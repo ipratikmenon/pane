@@ -370,7 +370,7 @@ a.say("type the")
 a.shot("find")
 a.say("key escape")
 a.say("unload")
-check(a.until(lambda s, t: s["webs"] == 0, 5), "tabs that nobody looks at lose their view", a.state["webs"])
+check(a.until(lambda s, t: not any(x["live"] for x in s["tabs"] if x["url"].endswith("/app")), 5), "a tab that nobody looks at loses its view", a.state["tabs"])
 i = next((i for i, x in enumerate(a.state["tabs"]) if x["url"].endswith("/app")), None)
 if check(i is not None, "the page in WebKit is still a tab"):
     a.say("run Tabs")

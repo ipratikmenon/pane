@@ -671,7 +671,8 @@ impl App {
         let (page, icon) = (page.to_string(), icon.to_string());
         net::spawn(false, move || {
             let stop = AtomicBool::new(false);
-            let Some(b) = net::get(&icon, What::Image, &page, &stop).ok().and_then(|x| press::image::decode(&x.1, 32, 32)) else { return };
+            let Some(mut b) = net::get(&icon, What::Image, &page, &stop).ok().and_then(|x| press::image::decode(&x.1, 32, 32)) else { return };
+            plate(&mut b.px, b.w);
             let png = press::paint::png_of(&b);
             on_main(move |a| {
                 let Some(i) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&png)) else { return };
@@ -680,5 +681,47 @@ impl App {
                 a.changed();
             });
         });
+    }
+}
+
+/// A dark icon without a ground of its own would vanish in a dark window, so it gets a light one.
+fn plate(px: &mut [u32], w: usize) {
+    let (mut ink, mut light) = (0u64, 0u64);
+    for p in px.iter() {
+        ink += u64::from(p >> 24);
+        light += u64::from((p >> 16 & 255) * 3 + (p >> 8 & 255) * 6 + (p & 255)) / 10;
+    }
+    let all = px.len() as u64 * 255;
+    if w == 0 || ink == 0 || ink * 10 > all * 9 || light * 100 > ink * 30 {
+        return;
+    }
+    let (w, h) = (w as i64, (px.len() / w) as i64);
+    let r = w / 6;
+    for (i, p) in px.iter_mut().enumerate() {
+        let (x, y) = (i as i64 % w, i as i64 / w);
+        // How far into the round of a corner.
+        let (dx, dy) = ((r - x).max(x - (w - 1 - r)).max(0), (r - y).max(y - (h - 1 - r)).max(0));
+        if dx * dx + dy * dy <= r * r {
+            // The colours are multiplied by alpha already: what is missing is white.
+            let rest = 255 - (*p >> 24);
+            *p = 0xff00_0000 | ((*p & 0xff_ffff) + rest * 0x01_0101);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dark_icons_get_a_light_ground() {
+        let mut v = vec![0u32; 32 * 32];
+        v[16 * 32 + 16] = 0xff10_1010;
+        let mut w = v.clone();
+        super::plate(&mut w, 32);
+        assert_eq!((w[0], w[16 * 32 + 16], w[16 * 32]), (0, 0xff10_1010, 0xffff_ffff));
+        // A light one stays as it is.
+        v[16 * 32 + 16] = 0xffff_c000;
+        let mut w = v.clone();
+        super::plate(&mut w, 32);
+        assert!(v == w);
     }
 }
