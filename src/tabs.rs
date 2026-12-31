@@ -53,6 +53,13 @@ pub enum Pick {
     NameSpace,
 }
 
+impl Pick {
+    /// Whether the menu stays open after it.
+    pub fn stays(self) -> bool {
+        matches!(self, Pick::Spaces | Pick::FoldOpen | Pick::FoldClosed | Pick::CloseTab(_) | Pick::ForgetClosed | Pick::DropSpace(_))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
     Vertical,
@@ -62,6 +69,7 @@ pub enum Icon {
     Plus,
     Pen,
     Bin,
+    #[allow(dead_code)]
     None,
 }
 

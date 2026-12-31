@@ -32,6 +32,8 @@ use crate::scripts;
 use crate::apart::{self, Apart};
 use crate::vault::{self, Vault};
 use crate::store::{slot, Choice, Group, SavedTab, Session, Store};
+use crate::tabmenu::{self, TabMenu};
+use crate::tabs::{self, Line, Pick, Workspace};
 use crate::ui::{self, Entry, Hit, Layout, Model, Painter, Row, TabItem};
 
 const WM_EVENTS: u32 = WM_APP + 1;
@@ -43,6 +45,7 @@ const WM_TYPED: u32 = WM_APP + 6;
 const WM_SERVO: u32 = WM_APP + 7;
 const WM_PRESS: u32 = WM_APP + 8;
 const WM_MENU: u32 = WM_APP + 9;
+const WM_TABS: u32 = WM_APP + 10;
 const SPIN: usize = 1;
 const CHORES: usize = 2;
 /// A hidden tab stops running after a minute. It is unloaded after twenty, or five when saving memory.
@@ -127,7 +130,16 @@ enum Question {
 enum Field {
     Address,
     GroupName(u32),
+    SpaceName,
     Find,
+}
+
+/// Tabs put away with their pages, while another workspace is open.
+struct Space {
+    name: String,
+    tabs: Vec<Tab>,
+    groups: Vec<Group>,
+    active: usize,
 }
 
 /// A menu choice.
@@ -221,7 +233,14 @@ pub struct App {
     groups: Vec<Group>,
     active: usize,
     next_id: TabId,
-    closed: Vec<SavedTab>,
+    /// Name of the open workspace, and the others.
+    space: String,
+    spaces: Vec<Space>,
+    tab_menu: Option<TabMenu>,
+    /// When it closed: the press on its button that closed it must not open it again.
+    tab_menu_shut: Instant,
+    /// Icons seen since the start, by site.
+    icons: HashMap<String, ID2D1Bitmap>,
     hover: Hit,
     field: Option<Field>,
     vertical: bool,
@@ -480,6 +499,7 @@ impl App {
                 Hit::CloseTab(i) => format!("Close {}", titled(i)),
                 Hit::Group(i) => format!("Group {}, {}", m.groups[i].0, if m.groups[i].2 { "folded" } else { "open" }),
                 Hit::NewTab => "New tab".into(),
+                Hit::Tabs => "Search tabs".into(),
                 Hit::Mini => "Small window".into(),
                 Hit::Expand => "Full screen".into(),
                 Hit::Panel => "Passwords, cookies and permissions".into(),
@@ -516,6 +536,23 @@ impl App {
                 _ => What::Button,
             };
             add(Hit::Row(i), r, row.words(), what, true);
+        }
+        v
+    }
+
+    /// The tab menu in words.
+    fn menu_parts(&self) -> Vec<Part> {
+        let Some(m) = &self.tab_menu else { return Vec::new() };
+        let (lines, k) = (self.menu_lines(), self.dpi() / 96.0);
+        let p = tabmenu::places(&lines, m.scroll);
+        let px = |r: ui::Rc| [r.x, r.y, r.w, r.h].map(|n| (n * k).round() as i32);
+        let mut v = Vec::new();
+        for (i, l) in lines.iter().enumerate().filter(|(i, l)| !matches!(l, Line::Rule | Line::Search) && (*i < p.stay || p.rows[*i].y >= p.fixed)) {
+            let button = matches!(l, Line::Do { .. } | Line::Head { .. } | Line::Page { .. });
+            if let Line::Page { title, extra: Some(_), .. } = l {
+                v.push(Part { id: 8 << 24 | i as i32, name: format!("Close {title}"), what: What::Button, enabled: true, place: px(tabmenu::end_button(&p.rows[i])) });
+            }
+            v.push(Part { id: 7 << 24 | i as i32, name: l.words(), what: if button { What::Button } else { What::Text }, enabled: l.pick().is_some(), place: px(p.rows[i]) });
         }
         v
     }
@@ -582,31 +619,31 @@ impl App {
     }
 
     fn add(&mut self, url: &str, title: &str, group: Option<u32>, at: usize) -> TabId {
-        let id = self.next_id;
-        self.next_id += 1;
-        let title = if title.is_empty() { "New tab" } else { title };
-        self.tabs.insert(at, Tab {
-            id, url: url.into(), title: title.into(), title_w: self.painter.title_width(title),
-            icon: None, group, page: None, kind: Kind::Edge, why: String::new(), behind: Vec::new(), then: None, signing: false, seen: String::new(), past: Vec::new(), loading: false, back: false, forward: false, audio: false,
-            muted: false, typed: false, download: false, asleep: false, hidden: None, blocked: Vec::new(), zoom: 1.0, cookies: 0,
-        });
+        let t = self.made(url, title, group);
+        let id = t.id;
+        self.tabs.insert(at, t);
         if at <= self.active && self.tabs.len() > 1 {
             self.active += 1;
         }
         id
     }
 
+    fn made(&mut self, url: &str, title: &str, group: Option<u32>) -> Tab {
+        let id = self.next_id;
+        self.next_id += 1;
+        let title = if title.is_empty() { "New tab" } else { title };
+        Tab {
+            id, url: url.into(), title: title.into(), title_w: self.painter.title_width(title),
+            icon: None, group, page: None, kind: Kind::Edge, why: String::new(), behind: Vec::new(), then: None, signing: false, seen: String::new(), past: Vec::new(), loading: false, back: false, forward: false, audio: false,
+            muted: false, typed: false, download: false, asleep: false, hidden: None, blocked: Vec::new(), zoom: 1.0, cookies: 0,
+        }
+    }
+
     fn select(&mut self, i: usize) {
         self.armed = None;
         self.end_field();
-        let old = &mut self.tabs[self.active];
         if i != self.active {
-            old.hidden = Some(Instant::now());
-            if let Some(p) = &old.page {
-                let id = old.id;
-                p.eval(TYPED, Box::new(move |r| emit(id, Event::Typed(r != "false"))));
-                p.show(false);
-            }
+            self.put_back();
         }
         self.active = i;
         let t = &mut self.tabs[i];
@@ -625,6 +662,17 @@ impl App {
             None => self.begin(Field::Address),
         }
         self.set_caption();
+    }
+
+    /// Hides the open tab, because another one takes its place.
+    fn put_back(&mut self) {
+        let old = &mut self.tabs[self.active];
+        old.hidden = Some(Instant::now());
+        if let Some(p) = &old.page {
+            let id = old.id;
+            p.eval(TYPED, Box::new(move |r| emit(id, Event::Typed(r != "false"))));
+            p.show(false);
+        }
     }
 
     fn set_caption(&self) {
@@ -805,7 +853,7 @@ impl App {
     fn close(&mut self, i: usize) {
         let t = self.tabs.remove(i);
         if !t.url.is_empty() && !self.store.is_private() {
-            self.closed.push(SavedTab { url: t.url.clone(), title: t.title.clone(), group: None });
+            tabs::remember(&mut self.store.closed, &t.url, &t.title, unix_now());
         }
         drop(t);
         self.drop_empty_groups();
@@ -851,11 +899,13 @@ impl App {
         let text = match f {
             Field::Address => self.tabs[self.active].url.clone(),
             Field::GroupName(id) => self.groups.iter().find(|g| g.id == id).map(|g| g.name.clone()).unwrap_or_default(),
+            Field::SpaceName => self.space.clone(),
             Field::Find => String::new(),
         };
         let cue = match f {
             Field::Address => w!("Type a URL"),
             Field::GroupName(_) => w!("Name this group"),
+            Field::SpaceName => w!("Name this workspace"),
             Field::Find => w!("Find in page"),
         };
         self.field = Some(f);
@@ -935,6 +985,14 @@ impl App {
                 }
                 self.arrange();
             }
+            Field::SpaceName => {
+                self.end_field();
+                let name: String = text.trim().chars().take(60).collect();
+                if !self.spaces.iter().any(|s| s.name == name) {
+                    self.space = name;
+                    self.save();
+                }
+            }
             Field::Find => {
                 if let Some(p) = &self.tabs[self.active].page {
                     if self.found == text {
@@ -951,7 +1009,10 @@ impl App {
     /// Handles one page event. A question for the user is handed back, to be asked while the
     /// browser is not busy.
     fn event(&mut self, id: TabId, e: Event) -> Option<Question> {
-        let i = self.index(id)?;
+        let Some(i) = self.index(id) else {
+            self.event_away(id, e);
+            return None;
+        };
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let t = &mut self.tabs[i];
         match e {
@@ -1078,7 +1139,12 @@ impl App {
                 }
             }
             Event::History { back, forward } => (t.back, t.forward) = (back, forward),
-            Event::Icon(png) => t.icon = self.painter.bitmap(&png),
+            Event::Icon(png) => {
+                t.icon = self.painter.bitmap(&png);
+                if let Some(b) = &t.icon {
+                    self.icons.insert(site(&t.url).into(), b.clone());
+                }
+            }
             Event::Audio(on) => t.audio = on,
             Event::Typed(on) => t.typed = on,
             Event::Download => t.download = true,
@@ -1182,7 +1248,7 @@ impl App {
             }
             Cmd::CloseTab => self.close(self.active),
             Cmd::Reopen => {
-                if let Some(t) = self.closed.pop() {
+                if let Some(t) = self.store.closed.pop() {
                     self.add(&t.url, &t.title, None, n);
                     self.select(n);
                 }
@@ -1196,6 +1262,9 @@ impl App {
             // Opened from the message loop: a menu waits for an answer.
             Cmd::Menu => unsafe {
                 let _ = PostMessageW(Some(self.hwnd), WM_MENU, WPARAM(0), LPARAM(0));
+            },
+            Cmd::Tabs => unsafe {
+                let _ = PostMessageW(Some(self.hwnd), WM_TABS, WPARAM(0), LPARAM(0));
             },
             Cmd::Find if page.is_some() => self.begin(Field::Find),
             Cmd::Expand => self.expand(),
@@ -1542,7 +1611,8 @@ impl App {
             Menu::More => vec![
                 Do("New tab\tCtrl+T", Act::Cmd(Cmd::NewTab), true),
                 Do("New private window\tCtrl+Shift+N", Act::Cmd(Cmd::NewPrivate), true),
-                Do("Reopen closed tab\tCtrl+Shift+T", Act::Cmd(Cmd::Reopen), !self.closed.is_empty()),
+                Do("Reopen closed tab\tCtrl+Shift+T", Act::Cmd(Cmd::Reopen), !self.store.closed.is_empty()),
+                Do("Search tabs\tCtrl+Shift+A", Act::Cmd(Cmd::Tabs), true),
                 Do(if self.vertical { "Tabs on top\tCtrl+Shift+E" } else { "Tabs on the side\tCtrl+Shift+E" }, Act::Cmd(Cmd::VerticalTabs), true),
                 Line,
                 Do(if self.store.bookmarks.iter().any(|b| b.url == t.url) { "Remove bookmark\tCtrl+D" } else { "Bookmark this page\tCtrl+D" }, Act::Cmd(Cmd::Bookmark), !t.url.is_empty()),
@@ -1696,6 +1766,7 @@ impl App {
             Hit::CloseTab(i) => self.close(i),
             Hit::Group(i) => self.act(Act::Fold(self.groups[i].id)),
             Hit::NewTab => self.new_tab(),
+            Hit::Tabs if self.tab_menu_shut.elapsed() > Duration::from_millis(400) => self.run(Cmd::Tabs),
             Hit::Back => self.run(Cmd::Back),
             Hit::Forward => self.run(Cmd::Forward),
             Hit::Reload if loading => {
@@ -1726,7 +1797,8 @@ impl App {
 
     fn chores(&mut self) {
         let unload = after(if self.saver { UNLOAD_SAVER } else { UNLOAD });
-        for (i, t) in self.tabs.iter_mut().enumerate() {
+        let away = self.spaces.iter_mut().flat_map(|s| &mut s.tabs).map(|t| (usize::MAX, t));
+        for (i, t) in self.tabs.iter_mut().enumerate().chain(away) {
             // The open tab is only hidden while the window is minimised. It may sleep, never unload.
             let Some(since) = t.hidden.filter(|_| !t.audio) else { continue };
             let Some(p) = &t.page else { continue };
@@ -1759,11 +1831,15 @@ impl App {
     }
 
     fn save(&mut self) {
-        let keep: Vec<&Tab> = self.tabs.iter().filter(|t| t.url.starts_with("http")).collect();
-        let active = self.tabs[self.active].id;
+        fn kept(tabs: &[Tab], active: usize) -> (Vec<SavedTab>, usize) {
+            let keep: Vec<&Tab> = tabs.iter().filter(|t| t.url.starts_with("http")).collect();
+            let id = tabs.get(active).map(|t| t.id);
+            (keep.iter().map(|t| SavedTab { url: t.url.clone(), title: t.title.clone(), group: t.group }).collect(), keep.iter().position(|t| Some(t.id) == id).unwrap_or(0))
+        }
+        let (tabs, active) = kept(&self.tabs, self.active);
         self.store.session = Session {
-            active: keep.iter().position(|t| t.id == active).unwrap_or(0),
-            tabs: keep.iter().map(|t| SavedTab { url: t.url.clone(), title: t.title.clone(), group: t.group }).collect(),
+            active,
+            tabs,
             groups: self.groups.clone(),
             vertical: self.vertical,
             saver: self.saver,
@@ -1771,8 +1847,135 @@ impl App {
             panel: self.panel,
             search: keys::search_name().into(),
             no_reading: !self.reading.get() && !self.broken,
+            workspace: self.space.clone(),
         };
+        self.store.workspaces = self.spaces.iter().map(|s| {
+            let (tabs, active) = kept(&s.tabs, s.active);
+            Workspace { name: s.name.clone(), tabs, groups: s.groups.clone(), active }
+        }).collect();
         let _ = self.store.save();
+    }
+
+    // ---- the tab menu ----
+
+    fn menu_lines(&self) -> Vec<Line> {
+        let Some(m) = &self.tab_menu else { return Vec::new() };
+        let open: Vec<tabs::Open> = self.tabs.iter().map(|t| tabs::Open { id: t.id, title: &t.title, url: &t.url }).collect();
+        let spaces: Vec<(String, usize)> = self.spaces.iter().map(|s| (s.name.clone(), s.tabs.len())).collect();
+        tabs::lines(&m.look, &tabs::Facts {
+            tabs: &open, active: self.tabs[self.active].id, closed: &self.store.closed, vertical: self.vertical, space: &self.space, spaces: &spaces, now: unix_now(), private: self.store.is_private(),
+        })
+    }
+
+    /// Shows the tab menu as it is now.
+    fn menu_fit(&mut self) {
+        let lines = self.menu_lines();
+        let most = (self.client().1 as f32 * 96.0 / self.dpi() - ui::TABS_H - 12.0).clamp(300.0, 680.0);
+        if let Some(m) = &mut self.tab_menu {
+            m.at = m.at.filter(|i| lines.get(*i).is_some_and(|l| l.pick().is_some()));
+            tabmenu::fit(m, &lines, most);
+        }
+    }
+
+    /// Does what a line of the tab menu says, after the menu has closed or while it stays.
+    fn pick(&mut self, p: Pick) {
+        let armed = self.tab_menu.as_mut().and_then(|m| m.look.armed.take());
+        match p {
+            Pick::Vertical => self.run(Cmd::VerticalTabs),
+            Pick::Organize => {
+                let list: Vec<(&str, Option<u32>)> = self.tabs.iter().map(|t| (t.url.as_str(), t.group)).collect();
+                let order = tabs::organize(&list, &mut self.groups);
+                let id = self.tabs[self.active].id;
+                let mut old: Vec<Option<Tab>> = self.tabs.drain(..).map(Some).collect();
+                for (i, g) in order {
+                    if let Some(mut t) = old[i].take() {
+                        t.group = g;
+                        self.tabs.push(t);
+                    }
+                }
+                self.active = self.index(id).unwrap_or(0);
+                self.arrange();
+            }
+            Pick::Tab(id) => {
+                if let Some(i) = self.index(id) {
+                    self.select(i);
+                }
+            }
+            Pick::CloseTab(id) => self.act(Act::Close(id)),
+            Pick::Reopen(n) if n < self.store.closed.len() => {
+                let (c, n) = (self.store.closed.remove(n), self.tabs.len());
+                self.add(&c.url, &c.title, None, n);
+                self.select(n);
+            }
+            Pick::Space(n) if n < self.spaces.len() => {
+                let to = self.spaces.remove(n);
+                self.turn_to(to);
+            }
+            Pick::NewSpace => {
+                let name = tabs::new_name(self.spaces.iter().map(|s| s.name.as_str()).chain([self.space.as_str()]));
+                let first = self.made("", "", None);
+                self.turn_to(Space { name, tabs: vec![first], groups: Vec::new(), active: 0 });
+                self.begin(Field::SpaceName);
+            }
+            Pick::NameSpace => self.begin(Field::SpaceName),
+            Pick::ForgetClosed if armed == Some(p) => self.store.closed.clear(),
+            Pick::DropSpace(n) if armed == Some(p) && n < self.spaces.len() => drop(self.spaces.remove(n)),
+            p => {
+                let Some(m) = &mut self.tab_menu else { return };
+                match p {
+                    Pick::Spaces => {
+                        m.look.spaces = !m.look.spaces;
+                        (m.scroll, m.at) = (0.0, None);
+                    }
+                    Pick::FoldOpen => m.look.open = !m.look.open,
+                    Pick::FoldClosed => m.look.closed_folded = !m.look.closed_folded,
+                    p => m.look.armed = Some(p),
+                }
+            }
+        }
+        self.save();
+    }
+
+    /// Opens a workspace and puts the present one away, with its pages.
+    fn turn_to(&mut self, to: Space) {
+        self.end_field();
+        (self.armed, self.picking, self.scroll) = (None, None, 0.0);
+        self.put_back();
+        self.spaces.push(Space {
+            name: std::mem::replace(&mut self.space, to.name), tabs: std::mem::replace(&mut self.tabs, to.tabs),
+            groups: std::mem::replace(&mut self.groups, to.groups), active: self.active,
+        });
+        if self.tabs.is_empty() {
+            let t = self.made("", "", None);
+            self.tabs.push(t);
+        }
+        self.active = to.active.min(self.tabs.len() - 1);
+        self.select(self.active);
+    }
+
+    /// What a page tells while its workspace is put away. A question it asks is refused by being dropped.
+    fn event_away(&mut self, id: TabId, e: Event) {
+        let Some(t) = self.spaces.iter_mut().flat_map(|s| &mut s.tabs).find(|t| t.id == id) else { return };
+        match e {
+            Event::Url(u) if u != "about:blank" => t.url = u,
+            Event::Title(s) if !s.is_empty() => {
+                t.title_w = self.painter.title_width(&s);
+                t.title = s;
+            }
+            Event::Loading(on) => t.loading = on,
+            Event::Typed(on) => t.typed = on,
+            Event::Audio(on) => t.audio = on,
+            Event::Download => t.download = true,
+            Event::Asleep(ok) => t.asleep = ok,
+            Event::History { back, forward } => (t.back, t.forward) = (back, forward),
+            Event::Behind(v) => t.behind = v,
+            // It loads again when the user comes back.
+            Event::HandOver { .. } | Event::Crashed | Event::Failed(_) | Event::Closed => {
+                t.page = None;
+                t.loading = false;
+            }
+            _ => {}
+        }
     }
 }
 
@@ -2495,8 +2698,199 @@ fn drain(hwnd: HWND) {
 }
 
 /// For `access`. None while the browser is busy.
-pub fn parts() -> Option<Vec<Part>> {
-    app(|a| a.parts())
+pub fn parts(hwnd: HWND) -> Option<Vec<Part>> {
+    app(|a| if a.hwnd == hwnd { a.parts() } else { a.menu_parts() })
+}
+
+/// Colours of a text field.
+pub fn edit_colours(dc: HDC) -> Option<LRESULT> {
+    app(|a| unsafe {
+        SetTextColor(dc, bgr(a.palette().text));
+        SetBkColor(dc, bgr(a.palette().field));
+        LRESULT(a.field_brush.0 as isize)
+    })
+}
+
+// ---- For the window of the tab menu, which calls these while the browser is not busy ----
+
+/// Opens it under its button, or closes it.
+fn tab_menu_open(hwnd: HWND) {
+    let Some((open, spot, dark, font)) = app(|a| {
+        let k = a.dpi() / 96.0;
+        let r = a.layout().rect(Hit::Tabs).filter(|_| a.full.is_none());
+        (a.tab_menu.as_ref().map(|m| m.hwnd), r.map_or((8, 8), |r| ((r.x * k) as i32, ((r.y + r.h + 4.0) * k) as i32)), a.dark, a.font)
+    }) else { return };
+    unsafe {
+        if let Some(h) = open {
+            let _ = DestroyWindow(h);
+            return;
+        }
+        let mut p = POINT { x: spot.0, y: spot.1 };
+        let _ = ClientToScreen(hwnd, &mut p);
+        let Ok(m) = tabmenu::open(hwnd, p.x, p.y, dark, font) else { return };
+        let (h, edit) = (m.hwnd, m.edit);
+        if app(|a| {
+            a.end_field();
+            a.tab_menu = Some(m);
+            a.menu_fit();
+        }).is_none() {
+            let _ = DestroyWindow(h);
+            return;
+        }
+        let _ = ShowWindow(h, SW_SHOW);
+        let _ = SetForegroundWindow(h);
+        let _ = SetFocus(Some(edit));
+    }
+}
+
+pub fn tab_menu_gone(hwnd: HWND) {
+    app(|a| {
+        if a.tab_menu.as_ref().is_some_and(|m| m.hwnd == hwnd) {
+            a.tab_menu = None;
+            a.tab_menu_shut = Instant::now();
+        }
+    });
+}
+
+pub fn tab_menu_typed() {
+    app(|a| {
+        if let Some(m) = &mut a.tab_menu {
+            m.look.query = tabmenu::typed(m);
+            (m.scroll, m.at, m.look.armed) = (0.0, None, None);
+        }
+        a.menu_fit();
+    });
+}
+
+pub fn tab_menu_mouse(at: Option<(f32, f32)>) {
+    app(|a| {
+        let lines = a.menu_lines();
+        let Some(m) = &mut a.tab_menu else { return };
+        let hot = at.and_then(|(x, y)| tabmenu::hit(&lines, &tabmenu::places(&lines, m.scroll), x, y));
+        if hot != m.hover {
+            m.hover = hot;
+            unsafe {
+                let _ = InvalidateRect(Some(m.hwnd), None, false);
+            }
+        }
+    });
+}
+
+pub fn tab_menu_wheel(d: f32) {
+    app(|a| {
+        if let Some(m) = &mut a.tab_menu {
+            m.scroll -= d * 80.0;
+            m.hover = None;
+        }
+        a.menu_fit();
+    });
+}
+
+pub fn tab_menu_key(hwnd: HWND, key: u16) {
+    match VIRTUAL_KEY(key) {
+        VK_ESCAPE => {
+            // First out of the workspaces, then out of the menu.
+            let turned = app(|a| {
+                let back = a.tab_menu.as_ref().is_some_and(|m| m.look.spaces);
+                if back {
+                    a.pick(Pick::Spaces);
+                    a.menu_fit();
+                }
+                back
+            });
+            unsafe {
+                if turned == Some(false) {
+                    let _ = DestroyWindow(hwnd);
+                } else {
+                    tab_menu_focus();
+                }
+            }
+        }
+        k @ (VK_UP | VK_DOWN) => {
+            app(|a| {
+                let lines = a.menu_lines();
+                let high = {
+                    let mut r = RECT::default();
+                    unsafe {
+                        let _ = GetClientRect(hwnd, &mut r);
+                    }
+                    r.bottom as f32 * 96.0 / a.dpi()
+                };
+                let Some(m) = &mut a.tab_menu else { return };
+                m.at = tabmenu::step(&lines, m.at, k == VK_DOWN);
+                // The line has to be in sight.
+                let p = tabmenu::places(&lines, m.scroll);
+                if let Some(r) = m.at.filter(|i| *i >= p.stay).map(|i| p.rows[i]) {
+                    if r.y < p.fixed {
+                        m.scroll -= p.fixed - r.y;
+                    } else if r.y + r.h > high - 6.0 {
+                        m.scroll += r.y + r.h - high + 6.0;
+                    }
+                }
+                a.menu_fit();
+            });
+        }
+        k @ (VK_RETURN | VK_DELETE) => {
+            let p = app(|a| {
+                let lines = a.menu_lines();
+                let m = a.tab_menu.as_ref()?;
+                // Without a choice Enter takes the first page that was found.
+                let first = || lines.iter().position(|l| matches!(l, Line::Page { .. })).filter(|_| !m.look.query.trim().is_empty());
+                tabmenu::chosen(&lines, (m.at.or_else(first)?, k == VK_DELETE))
+            }).flatten();
+            if let Some(p) = p.filter(|p| k == VK_RETURN || matches!(p, Pick::CloseTab(_) | Pick::DropSpace(_))) {
+                tab_menu_do(hwnd, p);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn tab_menu_click(hwnd: HWND, x: f32, y: f32) {
+    let p = app(|a| {
+        let lines = a.menu_lines();
+        let m = a.tab_menu.as_ref()?;
+        tabmenu::chosen(&lines, tabmenu::hit(&lines, &tabmenu::places(&lines, m.scroll), x, y)?)
+    }).flatten();
+    if let Some(p) = p {
+        tab_menu_do(hwnd, p);
+    }
+}
+
+fn tab_menu_do(hwnd: HWND, p: Pick) {
+    let last = matches!(p, Pick::CloseTab(_)) && app(|a| a.tabs.len() == 1).unwrap_or(true);
+    if p.stays() && !last {
+        app(|a| {
+            a.pick(p);
+            a.menu_fit();
+        });
+        tab_menu_focus();
+    } else {
+        // Closed first, so that the page or the address field gets the keyboard.
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        app(|a| a.pick(p));
+    }
+}
+
+/// The keyboard belongs to the search field, or to the menu itself while there is none.
+fn tab_menu_focus() {
+    if let Some((h, edit)) = app(|a| a.tab_menu.as_ref().map(|m| (m.hwnd, m.edit))).flatten() {
+        unsafe {
+            let _ = SetFocus(Some(if IsWindowVisible(edit).as_bool() { edit } else { h }));
+        }
+    }
+}
+
+pub fn tab_menu_paint(dc: HDC, px: (i32, i32)) -> bool {
+    app(|a| {
+        let lines = a.menu_lines();
+        if let Some(m) = &a.tab_menu {
+            let icon = |s: &str| a.icons.get(s).filter(|_| !m.look.spaces).cloned();
+            let _ = a.painter.tab_menu(dc, px, a.dpi(), a.palette(), &lines, m.scroll, m.hover, m.at, &icon);
+        }
+    }).is_some()
 }
 
 fn point(lp: LPARAM) -> POINT {
@@ -2688,6 +3082,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             popup(hwnd, Menu::More, Some(Hit::More));
             return LRESULT(0);
         }
+        WM_TABS => {
+            tab_menu_open(hwnd);
+            return LRESULT(0);
+        }
         WM_ERASEBKGND => return LRESULT(1),
         WM_SIZE => {
             app(|a| {
@@ -2738,13 +3136,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             });
         }
         WM_CTLCOLOREDIT => {
-            let dc = HDC(wp.0 as *mut _);
-            if let Some(b) = app(|a| {
-                SetTextColor(dc, bgr(a.palette().text));
-                SetBkColor(dc, bgr(a.palette().field));
-                a.field_brush
-            }) {
-                return LRESULT(b.0 as isize);
+            if let Some(b) = edit_colours(HDC(wp.0 as *mut _)) {
+                return b;
             }
         }
         WM_TIMER if wp.0 == SPIN => {
@@ -2958,12 +3351,16 @@ pub fn run(o: Options) -> Result<()> {
             hwnd, edit, font, field_brush: CreateSolidBrush(bgr(if dark { ui::DARK.field } else { ui::LIGHT.field })),
             painter: Painter::new()?, edge: Edge::new(hwnd, &o.data, private, extra, session.saver, shields.clone(), reading.clone(), Rc::new(emit)), servo, press, reading, broken: false, heavy, strikes: HashSet::new(),
             data: o.data.clone(), store, shields, tabs: Vec::new(), groups: session.groups, active: 0, next_id: 1,
-            closed: Vec::new(), hover: Hit::None, field: None, vertical: session.vertical, saver: session.saver,
+            space: if session.workspace.is_empty() { tabs::FIRST.into() } else { session.workspace.clone() }, spaces: Vec::new(), tab_menu: None, tab_menu_shut: Instant::now(), icons: HashMap::new(), hover: Hit::None, field: None, vertical: session.vertical, saver: session.saver,
             agents: session.agents, agent_sites: HashMap::new(), agent_did: VecDeque::new(), agent_runs: HashMap::new(), leases: HashMap::new(),
             record: agent::Record::new(o.disposable.as_ref().map_or(&o.data, |d| &d.home)), disposable: o.disposable, vault: Vault::new(&o.data), no_save: HashSet::new(),
             extensions: None, picking: None, panel: session.panel, panel_scroll: 0.0, armed: None, other_logins: false, logins: RefCell::new(None), found: String::new(), scroll: 0.0, full: None,
             mini: None, drag: None, spin: 0.0, dark,
         };
+        for w in std::mem::take(&mut a.store.workspaces) {
+            let tabs = w.tabs.iter().map(|t| a.made(&t.url, &t.title, t.group)).collect();
+            a.spaces.push(Space { name: w.name, tabs, groups: w.groups, active: w.active });
+        }
         // Restored tabs cost nothing until they are opened.
         for t in &session.tabs {
             let n = a.tabs.len();

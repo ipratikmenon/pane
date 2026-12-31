@@ -14,6 +14,9 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows_numerics::Vector2;
 
+use crate::tabmenu::{end_button, places};
+use crate::tabs::{Icon, Line};
+
 pub const TABS_H: f32 = 43.0;
 /// Tab row, hairline, toolbar, hairline.
 pub const FRAME_H: f32 = 81.0;
@@ -52,6 +55,8 @@ pub enum Hit {
     Group(usize),
     CloseTab(usize),
     NewTab,
+    /// Opens the tab menu.
+    Tabs,
     Mini,
     Expand,
     Panel,
@@ -75,7 +80,7 @@ impl Hit {
     /// A number for each button that there is only one of.
     pub fn button(self) -> i32 {
         use Hit::*;
-        [NewTab, Mini, Expand, Panel, Minimize, Maximize, Close, Back, Forward, Reload, Address, Pick, Engine, More].iter().position(|h| *h == self).map_or(0, |i| i as i32 + 1)
+        [NewTab, Mini, Expand, Panel, Minimize, Maximize, Close, Back, Forward, Reload, Address, Pick, Engine, More, Tabs].iter().position(|h| *h == self).map_or(0, |i| i as i32 + 1)
     }
 }
 
@@ -127,7 +132,7 @@ pub struct Rc {
 }
 
 impl Rc {
-    const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
     }
     pub fn has(&self, x: f32, y: f32) -> bool {
@@ -193,7 +198,7 @@ impl Layout {
     pub fn new(width: f32, strip: &[Entry]) -> Self {
         let mut items = Vec::with_capacity(strip.len() * 2 + 14);
         let tools = captions(&mut items, width);
-        let room = (tools - 5.0 - 40.0).max(0.0) - 4.0 * strip.len() as f32;
+        let room = (tools - 37.0 - 40.0).max(0.0) - 4.0 * strip.len() as f32;
         let want: Vec<f32> = strip
             .iter()
             .map(|e| match e {
@@ -203,7 +208,8 @@ impl Layout {
             .collect();
         // Too many tabs: long ones give way first, all the way down to an icon.
         let cap = fit(&want, room);
-        let mut x = 5.0;
+        items.push((Hit::Tabs, Rc::new(5.0, 7.0, 28.0, 28.0)));
+        let mut x = 37.0;
         for (e, w) in strip.iter().zip(&want) {
             let w = w.min(cap);
             match *e {
@@ -223,7 +229,8 @@ impl Layout {
         let mut items = Vec::with_capacity(strip.len() * 2 + 14);
         let tools = captions(&mut items, width);
         toolbar(&mut items, 7.0, tools);
-        items.push((Hit::NewTab, Rc::new(6.0, TABS_H + 7.0, side - 12.0, 28.0)));
+        items.push((Hit::Tabs, Rc::new(6.0, TABS_H + 7.0, 28.0, 28.0)));
+        items.push((Hit::NewTab, Rc::new(38.0, TABS_H + 7.0, side - 44.0, 28.0)));
         let first = TABS_H + 41.0;
         let mut y = first - scroll;
         for e in strip {
@@ -329,11 +336,32 @@ fn fit(want: &[f32], room: f32) -> f32 {
     f32::MAX
 }
 
+const PLUS: &str = "M10 3.5L10 16.5M3.5 10L16.5 10";
+const DOWN: &str = "M5 7.5L10 12.5L15 7.5";
+const UP: &str = "M5 12.5L10 7.5L15 12.5";
+const CROSS: &str = "M5 5L15 15M15 5L5 15";
+const LENS: &str = "M8.5 2.5C11.8 2.5 14.5 5.2 14.5 8.5C14.5 11.8 11.8 14.5 8.5 14.5C5.2 14.5 2.5 11.8 2.5 8.5C2.5 5.2 5.2 2.5 8.5 2.5ZM13 13L17.5 17.5";
+
+/// Icons of the tab menu.
+fn sign(i: Icon) -> &'static str {
+    match i {
+        Icon::Vertical => "M4 3L16 3C16.8 3 17.5 3.7 17.5 4.5L17.5 15.5C17.5 16.3 16.8 17 16 17L4 17C3.2 17 2.5 16.3 2.5 15.5L2.5 4.5C2.5 3.7 3.2 3 4 3ZM7.5 3L7.5 17M10.5 6.5L14.5 6.5",
+        Icon::Organize => "M7 6L16 6C16.8 6 17.5 6.7 17.5 7.5L17.5 16C17.5 16.8 16.8 17.5 16 17.5L7 17.5C6.2 17.5 5.5 16.8 5.5 16L5.5 7.5C5.5 6.7 6.2 6 7 6ZM2.5 13L2.5 4.5C2.5 3.4 3.4 2.5 4.5 2.5L13.5 2.5M9 11.7L14 11.7",
+        Icon::Spaces => "M10 2.5L17.5 6.5L10 10.5L2.5 6.5ZM2.5 10L10 14L17.5 10M2.5 13.5L10 17.5L17.5 13.5",
+        Icon::Back => "M12 4.5L6.5 10L12 15.5",
+        Icon::Plus => PLUS,
+        Icon::Pen => "M3 17L4 13L13.5 3.5L16.5 6.5L7 16Z",
+        Icon::Bin => "M3.5 5.5L16.5 5.5M8 5.5L8 3L12 3L12 5.5M5 5.5L5.8 17L14.2 17L15 5.5",
+        Icon::None => "",
+    }
+}
+
 /// Icons on a 20-unit grid: `M`, `L` and `C` with absolute points, `Z` closes. One 1.4-unit round
 /// pen draws them all.
 fn icon(h: Hit, m: &Model) -> &'static str {
     match h {
-        Hit::NewTab => "M10 3.5L10 16.5M3.5 10L16.5 10",
+        Hit::NewTab => PLUS,
+        Hit::Tabs => DOWN,
         Hit::CloseTab(_) => "M5 5L15 15M15 5L5 15",
         Hit::Mini => "M9 15L3.5 15C2.4 15 1.5 14.1 1.5 13L1.5 5.5C1.5 4.4 2.4 3.5 3.5 3.5L15 3.5C16.1 3.5 17 4.4 17 5.5L17 8.5M12 11.5L18.5 11.5L18.5 16.5L12 16.5Z",
         Hit::Expand => "M11.8 8.2L16.5 3.5M12.3 3.5L16.5 3.5L16.5 7.7M8.2 11.8L3.5 16.5M7.7 16.5L3.5 16.5L3.5 12.3",
@@ -363,6 +391,7 @@ pub struct Painter {
     pen: ID2D1StrokeStyle,
     ui: IDWriteTextFormat,
     field: IDWriteTextFormat,
+    small: IDWriteTextFormat,
 }
 
 impl Painter {
@@ -404,8 +433,8 @@ impl Painter {
                 )?;
                 Ok(f)
             };
-            let (ui, field) = (format(13.0)?, format(14.0)?);
-            Ok(Self { d2d, dw, rt, brush, pen, ui, field })
+            let (ui, field, small) = (format(13.0)?, format(14.0)?, format(11.5)?);
+            Ok(Self { d2d, dw, rt, brush, pen, ui, field, small })
         }
     }
 
@@ -476,6 +505,91 @@ impl Painter {
             }
             self.rt.SetTransform(&windows_numerics::Matrix3x2::identity());
             self.rt.EndDraw(None, None)
+        }
+    }
+
+    /// Draws the tab menu into its own window. `hot` is the line under the mouse and whether it is over the
+    /// button at its end, `at` the line that the arrow keys stand on.
+    pub fn tab_menu(&self, dc: HDC, px: (i32, i32), dpi: f32, p: &Palette, lines: &[Line], scroll: f32, hot: Option<(usize, bool)>, at: Option<usize>, icon: &dyn Fn(&str) -> Option<ID2D1Bitmap>) -> Result<()> {
+        let l = places(lines, scroll);
+        unsafe {
+            self.rt.BindDC(dc, &RECT { left: 0, top: 0, right: px.0, bottom: px.1 })?;
+            self.rt.SetDpi(dpi, dpi);
+            self.rt.BeginDraw();
+            self.rt.Clear(Some(&color(p.bg)));
+            let high = px.1 as f32 * 96.0 / dpi;
+            for i in (l.stay..lines.len()).chain(0..l.stay) {
+                if i == 0 && l.stay > 0 {
+                    // The lines that stay lie over those that scroll.
+                    self.fill(Rc::new(0.0, 0.0, px.0 as f32, l.fixed), 0.0, p.bg);
+                }
+                let r = l.rows[i];
+                if r.y < high && r.y + r.h > 0.0 {
+                    let (over, end) = hot.filter(|h| h.0 == i).map_or((false, false), |h| (true, h.1));
+                    self.menu_line(&lines[i], r, p, over, end, at == Some(i), icon);
+                }
+            }
+            self.rt.EndDraw(None, None)
+        }
+    }
+
+    unsafe fn menu_line(&self, line: &Line, r: Rc, p: &Palette, hot: bool, end: bool, at: bool, icon: &dyn Fn(&str) -> Option<ID2D1Bitmap>) {
+        if hot || at {
+            self.fill(r, 7.0, p.hover);
+        }
+        if at {
+            self.outline(r, 7.0, p.accent);
+        }
+        match line {
+            Line::Do { icon, text, on, .. } => {
+                self.icon(sign(*icon), r.x + 11.0, r.y + (r.h - 18.0) / 2.0, 18.0, if *on { p.text } else { p.dim });
+                self.text(text, &self.field, Rc::new(r.x + 42.0, r.y, r.w - 50.0, r.h), if *on { p.text } else { p.dim });
+            }
+            Line::Rule => self.fill(Rc::new(r.x + 4.0, r.y + 8.0, r.w - 8.0, 1.0), 0.0, p.line),
+            Line::Search => {
+                let b = Rc::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 6.0);
+                self.fill(b, 7.0, p.field);
+                self.outline(b, 7.0, p.accent);
+                self.icon(LENS, r.x + 11.0, r.y + 10.5, 17.0, p.muted);
+                self.text("Ctrl+Shift+A", &self.ui, Rc::new(r.x + r.w - 88.0, b.y, 80.0, b.h), p.muted);
+            }
+            Line::Head { text, open, .. } => {
+                self.text(text, &self.ui, Rc::new(r.x + 11.0, r.y, r.w - 50.0, r.h), p.text);
+                self.icon(if *open { UP } else { DOWN }, r.x + r.w - 27.0, r.y + (r.h - 14.0) / 2.0, 14.0, p.text);
+            }
+            Line::Page { title, site, below, extra, chosen, .. } => {
+                let tile = Rc::new(r.x + 7.0, r.y + 5.0, 30.0, 30.0);
+                match icon(site) {
+                    Some(b) => {
+                        self.fill(tile, 7.0, p.field);
+                        self.rt.DrawBitmap(&b, Some(&Rc::new(tile.x + 7.0, tile.y + 7.0, 16.0, 16.0).d2d()), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                    }
+                    None => match site.chars().next() {
+                        Some(c) => {
+                            let tint = GROUPS[site.bytes().map(usize::from).sum::<usize>() % 8];
+                            self.fill(tile, 7.0, tint);
+                            let c = c.to_uppercase().to_string();
+                            let w = self.title_width(&c);
+                            self.text(&c, &self.ui, Rc::new(tile.x + (30.0 - w) / 2.0, tile.y, w + 2.0, 30.0), 0x191919);
+                        }
+                        None => {
+                            self.fill(tile, 7.0, p.field);
+                            self.icon(GLOBE, tile.x + 6.0, tile.y + 6.0, 18.0, p.muted);
+                        }
+                    },
+                }
+                let w = r.w - 54.0 - if extra.is_some() { 32.0 } else { 0.0 };
+                self.text(title, &self.ui, Rc::new(r.x + 47.0, r.y + 3.0, w, 18.0), if *chosen { p.accent } else { p.text });
+                self.text(below, &self.small, Rc::new(r.x + 47.0, r.y + 20.0, w, 16.0), p.muted);
+                if extra.is_some() && (hot || at) {
+                    let b = end_button(&r);
+                    if end {
+                        self.fill(b, 6.0, p.tab_line);
+                    }
+                    self.icon(CROSS, b.x + 4.0, b.y + 4.0, 16.0, p.text);
+                }
+            }
+            Line::Note(s) => self.text(s, &self.ui, Rc::new(r.x + 11.0, r.y, r.w - 20.0, r.h), p.muted),
         }
     }
 
@@ -733,14 +847,14 @@ fn color(c: u32) -> D2D1_COLOR_F {
 mod tests {
     use super::*;
 
-    /// Positions read off the 930-pixel-wide reference screenshot.
+    /// Positions read off the 930-pixel-wide reference screenshot. The tab menu came later: its button moved the tabs by 32.
     #[test]
     fn matches_the_reference() {
         let l = Layout::new(930.0, &[Entry::Tab(0, 51.0, false)]);
-        assert_eq!(l.rect(Hit::Tab(0)), Some(Rc::new(5.0, 7.0, 115.0, 28.0)));
+        assert_eq!(l.rect(Hit::Tab(0)), Some(Rc::new(37.0, 7.0, 115.0, 28.0)));
         assert_eq!(l.rect(Hit::Address), Some(Rc::new(105.0, 48.0, 721.0, 28.0)));
         for (x, y, h) in [
-            (105.0, 21.0, Hit::CloseTab(0)), (60.0, 21.0, Hit::Tab(0)), (138.0, 21.0, Hit::NewTab),
+            (137.0, 21.0, Hit::CloseTab(0)), (92.0, 21.0, Hit::Tab(0)), (170.0, 21.0, Hit::NewTab), (19.0, 21.0, Hit::Tabs),
             (699.0, 21.0, Hit::Mini), (731.0, 21.0, Hit::Expand), (763.0, 21.0, Hit::Panel),
             (815.0, 21.0, Hit::Minimize), (861.0, 21.0, Hit::Maximize), (907.0, 21.0, Hit::Close),
             (23.0, 62.0, Hit::Back), (55.0, 62.0, Hit::Forward), (87.0, 62.0, Hit::Reload),

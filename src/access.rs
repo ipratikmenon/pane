@@ -50,9 +50,9 @@ pub fn screen_reader() -> bool {
     ok.is_ok() && on.as_bool()
 }
 
-fn parts() -> Result<Vec<Part>> {
+fn parts(hwnd: HWND) -> Result<Vec<Part>> {
     // The browser may be busy with something else. Whoever asks will ask again.
-    crate::app::parts().ok_or_else(|| E_FAIL.into())
+    crate::app::parts(hwnd).ok_or_else(|| E_FAIL.into())
 }
 
 /// "There is none", which is not an error here.
@@ -95,7 +95,7 @@ impl IRawElementProviderSimple_Impl for Frame_Impl {
 
 impl IRawElementProviderFragment_Impl for Frame_Impl {
     fn Navigate(&self, to: NavigateDirection) -> Result<IRawElementProviderFragment> {
-        let all = parts()?;
+        let all = parts(self.hwnd)?;
         match to {
             NavigateDirection_FirstChild => thing(self.hwnd, all.first()),
             NavigateDirection_LastChild => thing(self.hwnd, all.last()),
@@ -125,7 +125,7 @@ impl IRawElementProviderFragmentRoot_Impl for Frame_Impl {
         unsafe {
             let _ = ScreenToClient(self.hwnd, &mut p);
         }
-        let all = parts()?;
+        let all = parts(self.hwnd)?;
         thing(self.hwnd, all.iter().find(|t| {
             let [l, u, w, h] = t.place;
             p.x >= l && p.x < l + w && p.y >= u && p.y < u + h
@@ -178,7 +178,7 @@ impl IRawElementProviderFragment_Impl for Thing_Impl {
         if to == NavigateDirection_Parent {
             return Ok(Frame { hwnd: self.hwnd }.into());
         }
-        let all = parts()?;
+        let all = parts(self.hwnd)?;
         let Some(i) = all.iter().position(|p| p.id == self.part.id) else { return none() };
         match to {
             NavigateDirection_NextSibling => thing(self.hwnd, all.get(i + 1)),
@@ -220,7 +220,7 @@ impl IRawElementProviderFragment_Impl for Thing_Impl {
 impl Thing_Impl {
     /// Like a click with the mouse, where the thing is now.
     fn press(&self) -> Result<()> {
-        let all = parts()?;
+        let all = parts(self.hwnd)?;
         let Some(p) = all.iter().find(|p| p.id == self.part.id && p.enabled) else { return Err(windows::core::HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into()) };
         let [l, u, w, h] = p.place;
         // Near the left edge: a tab has its close button at the right.
