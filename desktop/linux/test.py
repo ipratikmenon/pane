@@ -111,7 +111,8 @@ def title(name, want, secs=30):
 
 def key(*k, pause=0.35):
     for x in k:
-        sh("xdotool", "key", "--clearmodifiers", x)
+        # By name, xdotool presses Alt as well for these.
+        sh("xdotool", "key", "--clearmodifiers", {"F5": "71", "F10": "76"}.get(x, x))
         time.sleep(pause)
 
 
@@ -199,7 +200,7 @@ def saved(name):
 
 def usual():
     print("== a page to read", flush=True)
-    p = start(SITE + "/article", PANE_DEBUG="1")
+    p = start(SITE + "/article")
     title("an article opens", r"^A quiet article - Pane$")
     time.sleep(1)
     check("it is shown without WebKit", not webkit(p) and not webkit(p, "WebKitNetworkProcess"))
@@ -271,8 +272,6 @@ def usual():
     print("== menus", flush=True)
     key("F10")
     shot("light-menu")
-    key("Escape", "alt+e")
-    shot("light-menu-alt")
     key("Escape")
     click(1145, 65)
     shot("light-menu-clicked")

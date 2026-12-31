@@ -175,7 +175,6 @@ impl Web {
             with(|a| {
                 let Some(w) = a.web(id) else { return };
                 let url = w.view.uri().unwrap_or_default();
-                if std::env::var_os("PANE_DEBUG").is_some() { let s = a.shields().sheet(&url, vec![], vec![]); let t = a.shields().sheet(&url, classes.clone(), vec![]); eprintln!("DEBUG hide {url} {classes:?} {} {}", s.len(), t.len()); }
                 w.hide(a.shields().sheet(&url, classes, ids));
             });
         });
