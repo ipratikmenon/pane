@@ -248,7 +248,10 @@ impl App {
             Do::End(tab) => self.take_away(tab),
             Do::Back(tab) => self.on(tab, |w| w.view.go_back(), |r| r.back(self)),
             Do::Forward(tab) => self.on(tab, |w| w.view.go_forward(), |r| r.forward(self)),
-            Do::Reload(tab) => self.on(tab, |w| w.view.reload(), |r| r.reload(self)),
+            Do::Reload(tab) => {
+                let url = self.core.borrow().tabs.iter().find(|t| t.id == tab).map(|t| t.url.clone()).unwrap_or_default();
+                self.on(tab, |w| w.reload(&url), |r| r.reload(self));
+            }
             Do::Stop(tab) => self.on(tab, |w| w.view.stop_loading(), |r| r.stop(self)),
             Do::Zoom(tab, z) => self.on(tab, |w| w.view.set_zoom_level(z), |r| r.zoom(z)),
             Do::Field => {
@@ -460,7 +463,7 @@ impl App {
     pub fn clear(&self) {
         {
             let mut c = self.core.borrow_mut();
-            c.store.unfit.clear();
+            c.forget_unfit();
             c.save();
         }
         self.icons.borrow_mut().clear();

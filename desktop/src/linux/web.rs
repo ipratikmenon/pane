@@ -107,6 +107,10 @@ pub struct Web {
     scripts: UserContentManager,
     /// The ad filter is on for the page that is here.
     guarded: Cell<bool>,
+    /// The rules that hide parts of the page that is here.
+    hiding: RefCell<String>,
+    /// Its process has died.
+    crashed: Cell<bool>,
 }
 
 impl Web {
@@ -118,7 +122,7 @@ impl Web {
             Some(f) => b.related_view(f).build(),
             None => b.web_context(&e.context).network_session(&e.session).build(),
         };
-        let w = Rc::new(Web { id, view, scripts, guarded: Cell::new(false) });
+        let w = Rc::new(Web { id, view, scripts, guarded: Cell::new(false), hiding: RefCell::default(), crashed: Cell::new(false) });
         w.prepare(app, "");
         w.listen();
         w
@@ -135,9 +139,7 @@ impl Web {
         let s = a.shields();
         self.scripts.remove_all_scripts();
         self.scripts.add_script(&UserScript::new(shields::GPC, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, &[], &[]));
-        if let Some(css) = s.page_css(url) {
-            self.scripts.add_script(&UserScript::for_world(&css, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, OWN, &[], &[]));
-        }
+        self.hide(s.sheet(url, Vec::new(), Vec::new()));
         let on = s.active_for(url);
         if on != self.guarded.replace(on) || on {
             self.scripts.remove_all_filters();
@@ -147,20 +149,33 @@ impl Web {
         }
     }
 
+    /// As a style of the user, which is stronger than all of the page.
+    fn hide(&self, css: String) {
+        if *self.hiding.borrow() == css {
+            return;
+        }
+        self.scripts.remove_all_style_sheets();
+        if !css.is_empty() {
+            self.scripts.add_style_sheet(&UserStyleSheet::new(&css, UserContentInjectedFrames::TopFrame, UserStyleLevel::User, &[], &[]));
+        }
+        self.hiding.replace(css);
+    }
+
+    pub fn reload(&self, url: &str) {
+        // After a crash the view has forgotten where it was.
+        if self.crashed.take() { self.view.load_uri(url) } else { self.view.reload() }
+    }
+
     /// Hides ad slots by the names that are in the page.
     fn hide_ads(&self) {
         let id = self.id;
-        let view = self.view.clone();
         let ask = format!("JSON.stringify({})", shields::COLLECT);
         self.view.evaluate_javascript(&ask, Some(OWN), None, None::<&gio::Cancellable>, move |r| {
-            let (Ok(v), Some(url)) = (r, view.uri()) else { return };
+            let Some((classes, ids)) = r.ok().and_then(|v| serde_json::from_str(&v.to_str()).ok()) else { return };
             with(|a| {
-                let s = a.shields();
-                if a.web(id).is_some() && s.active_for(&url) {
-                    if let Some(css) = s.class_css(&url, &v.to_str()) {
-                        view.evaluate_javascript(&css, Some(OWN), None, None::<&gio::Cancellable>, |_| {});
-                    }
-                }
+                let Some(w) = a.web(id) else { return };
+                let url = w.view.uri().unwrap_or_default();
+                w.hide(a.shields().sheet(&url, classes, ids));
             });
         });
     }
@@ -198,7 +213,8 @@ impl Web {
     fn listen(self: &Rc<Self>) {
         let (v, id) = (&self.view, self.id);
         v.connect_uri_notify(move |v| {
-            let Some(u) = v.uri() else { return };
+            // There is none after a crash. The tab keeps its own.
+            let Some(u) = v.uri().filter(|u| !u.is_empty()) else { return };
             with(|a| {
                 a.tell(|c| c.on_url(id, &u));
                 if let Some(w) = a.web(id) {
@@ -229,10 +245,9 @@ impl Web {
                 LoadEvent::Started | LoadEvent::Redirected => w.prepare(a, &url),
                 LoadEvent::Committed => w.history(a),
                 LoadEvent::Finished => {
-                    // A page without a title is called by its address.
-                    if v.title().unwrap_or_default().is_empty() {
-                        a.tell(|c| c.on_title(id, ""));
-                    }
+                    // A page without a title is called by its address. One that is loaded again has no news of its title.
+                    let t = v.title().unwrap_or_default();
+                    a.tell(|c| c.on_title(id, &t));
                     w.history(a);
                     w.hide_ads();
                     // Much of a page comes after it is finished.
@@ -257,6 +272,9 @@ impl Web {
             true
         });
         v.connect_web_process_terminated(move |_, _| with(|a| {
+            if let Some(w) = a.web(id) {
+                w.crashed.set(true);
+            }
             a.tell(|c| c.on_title(id, "Crashed: press Reload"));
             a.tell(|c| c.on_loading(id, false));
         }));

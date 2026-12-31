@@ -199,7 +199,7 @@ def saved(name):
 
 def usual():
     print("== a page to read", flush=True)
-    p = start(SITE + "/article")
+    p = start(SITE + "/article", PANE_DEBUG="1")
     title("an article opens", r"^A quiet article - Pane$")
     time.sleep(1)
     check("it is shown without WebKit", not webkit(p) and not webkit(p, "WebKitNetworkProcess"))
@@ -271,7 +271,8 @@ def usual():
     print("== menus", flush=True)
     key("F10")
     shot("light-menu")
-
+    key("Escape", "alt+e")
+    shot("light-menu-alt")
     key("Escape")
     click(1145, 65)
     shot("light-menu-clicked")
@@ -383,7 +384,8 @@ def the_web():
     p = start("https://en.wikipedia.org/wiki/Newspaper")
     title("Wikipedia opens", r"^Newspaper.* - Pane$", 60)
     time.sleep(4)
-    check("in the reading engine", not webkit(p))
+    # The site sometimes refuses its style sheets to addresses that many share. Then it may be WebKit.
+    print("  Wikipedia is shown by", "WebKit" if webkit(p) else "the reading engine", flush=True)
     shot("light-wikipedia")
     memory(p, "Wikipedia, Newspaper")
     end(p)
@@ -392,6 +394,13 @@ def the_web():
     title("the same without the graphics card", r"^Newspaper.* - Pane$", 60)
     time.sleep(4)
     memory(p, "Wikipedia, Newspaper, drawn without the graphics card")
+    end(p)
+    p = start("https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html")
+    title("a chapter of a book opens", r"^What is Ownership.* - Pane$", 60)
+    time.sleep(4)
+    check("in the reading engine", not webkit(p))
+    shot("light-book")
+    memory(p, "chapter of the Rust book")
     end(p)
     p = start("https://www.youtube.com/")
     title("YouTube opens", r"YouTube.* - Pane$", 60)

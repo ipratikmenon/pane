@@ -456,7 +456,8 @@ fn main_model(a: &App, c: &Core) -> gio::Menu {
     m
 }
 
-/// Shows a menu that is made anew each time, and goes when it is closed.
+/// Shows a menu that is made anew each time, and goes when it is closed. `on` needs a layout of its own, which
+/// keeps the menu at its size.
 fn popup(m: &gio::Menu, on: &impl IsA<gtk::Widget>, at: Option<(f64, f64)>) {
     let p = gtk::PopoverMenu::from_model_full(m, gtk::PopoverMenuFlags::NESTED);
     p.set_has_arrow(false);
@@ -470,6 +471,7 @@ fn popup(m: &gio::Menu, on: &impl IsA<gtk::Widget>, at: Option<(f64, f64)>) {
         None => p.set_halign(gtk::Align::End),
     }
     p.connect_closed(|p| {
+        if std::env::var_os("PANE_DEBUG").is_some() { eprintln!("DEBUG menu closed"); }
         let p = p.clone();
         if let Some(b) = p.parent() {
             b.remove_css_class("open");
@@ -478,6 +480,7 @@ fn popup(m: &gio::Menu, on: &impl IsA<gtk::Widget>, at: Option<(f64, f64)>) {
         glib::idle_add_local_once(move || p.unparent());
     });
     p.popup();
+    if std::env::var_os("PANE_DEBUG").is_some() { eprintln!("DEBUG menu {} {}", p.is_visible(), p.is_mapped()); }
 }
 
 pub fn main_menu(a: &App) {
@@ -486,7 +489,7 @@ pub fn main_menu(a: &App) {
 }
 
 /// The right button on a page of the reading engine.
-pub fn page_menu(on: &gtk::DrawingArea, x: f64, y: f64, link: Option<String>, chosen: Option<String>, url: &str) {
+pub fn page_menu(on: &gtk::Box, x: f64, y: f64, link: Option<String>, chosen: Option<String>, url: &str) {
     let m = gio::Menu::new();
     if let Some(u) = &link {
         section(&m, &[item_for("Open link in new tab", "open-behind", u), item_for("Copy link", "copy", u)]);

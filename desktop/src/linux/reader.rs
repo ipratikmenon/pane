@@ -568,6 +568,6 @@ impl Reader {
             _ => None,
         };
         let url = self.s.borrow().v.url().to_string();
-        super::menu::page_menu(&self.area, x, y, link, self.selected(), &url);
+        super::menu::page_menu(&self.root, x, y, link, self.selected(), &url);
     }
 }

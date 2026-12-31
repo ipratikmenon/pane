@@ -181,6 +181,12 @@ impl TabItem {
         root.add_overlay(&close);
         root.add_overlay(&mark);
         let click = gtk::GestureClick::builder().button(0).build();
+        click.connect_pressed(|g, _, _, _| {
+            // Else the bar around it opens the menu of the window.
+            if g.current_button() == 3 {
+                g.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
         click.connect_released(move |g, _, x, y| match g.current_button() {
             2 => with(|a| a.tell(|c| c.close(id))),
             3 => {
@@ -543,7 +549,7 @@ impl Frame {
         self.show_tabs(a, &c);
         let t = c.tab();
         let has = !t.url.is_empty();
-        self.back.set_sensitive(c.can_back());
+        self.back.set_sensitive(c.can_go_back());
         self.forward.set_sensitive(t.live && t.forward);
         self.reload.set_sensitive(has);
         let busy = t.loading && t.live;
