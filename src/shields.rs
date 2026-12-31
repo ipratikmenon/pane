@@ -15,14 +15,14 @@ use adblock::Engine;
 #[cfg(unix)]
 use press::mem::Mapped;
 
-const LISTS: [&str; 2] = [
+pub const LISTS: [&str; 2] = [
     "https://easylist.to/easylist/easylist.txt",
     "https://easylist.to/easylist/easyprivacy.txt",
 ];
 const MAX_AGE: Duration = Duration::from_secs(4 * 24 * 3600);
 
 /// Used for the few seconds before the full lists arrive on the very first run.
-const STARTER: &str = "||doubleclick.net^
+pub const STARTER: &str = "||doubleclick.net^
 ||googlesyndication.com^
 ||googleadservices.com^
 ||google-analytics.com^

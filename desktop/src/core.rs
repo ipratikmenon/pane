@@ -165,6 +165,18 @@ impl Core {
         &self.tabs[self.active]
     }
 
+    /// Whether the Back button leads anywhere, in this engine or the other.
+    pub fn can_back(&self) -> bool {
+        self.tab().live && self.tab().back || !self.tab().past.is_empty()
+    }
+
+    /// The window has let go of a page that was out of sight for long, also in a workspace that is put away.
+    pub fn unload(&mut self, id: TabId) {
+        if let Some(t) = self.find(id) {
+            (t.live, t.loading, t.back, t.forward) = (false, false, false, false);
+        }
+    }
+
     fn index(&self, id: TabId) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
@@ -361,11 +373,6 @@ impl Core {
             }
         }
         self.load(i, url, Kind::Web)
-    }
-
-    /// Whether the Back button has somewhere to go, in this engine or the other.
-    pub fn can_go_back(&self) -> bool {
-        self.tab().back || !self.tab().past.is_empty()
     }
 
     /// Forgets which pages the reading engine handed over: where the user has been, in a way.
@@ -615,10 +622,9 @@ mod tests {
         c.start(None);
         c.typed("https://a.com/");
         c.typed("https://www.youtube.com/");
-        assert!(c.can_go_back());
+        assert!(c.can_back());
         assert_eq!(loads(&c.run(Cmd::Back)), [(Kind::Press, "https://a.com/")]);
-        assert!(!c.can_go_back());
-        assert!(loads(&c.run(Cmd::Back)).is_empty());
+        assert!(!c.can_back() && loads(&c.run(Cmd::Back)).is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -647,6 +653,20 @@ mod tests {
         assert!(c.pick(Pick::DropSpace(0)) == [Do::Changed] && c.spaces.len() == 1);
         c.pick(Pick::DropSpace(0));
         assert!(c.spaces.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_page_let_go_of_comes_back() {
+        let (mut c, d) = core("unload");
+        c.start(None);
+        c.typed("https://a.com/");
+        c.new_tab();
+        let first = c.tabs[0].id;
+        assert!(loads(&c.select(0)).is_empty(), "it is still there");
+        c.select(1);
+        c.unload(first);
+        assert_eq!(loads(&c.select(0)), [(Kind::Press, "https://a.com/")]);
         let _ = std::fs::remove_dir_all(d);
     }
 
