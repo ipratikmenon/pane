@@ -135,6 +135,11 @@ measures memory and time next to Edge: leave the computer alone while it runs. T
 | `servo` | Servo as an engine for single sites |
 | `tests` | Agent mode and screen readers, tested against the real browser |
 
+## Credits
+
+Pane is made by [ipratikmenon](https://github.com/ipratikmenon), whose idea and decisions it is, together with
+[Claude](https://claude.com/claude-code), Anthropic's AI model, which wrote the code and the tests.
+
 ## Licence
 
 [MIT](LICENSE). You may use, change and share Pane, also in closed products, as long as you keep the licence text.

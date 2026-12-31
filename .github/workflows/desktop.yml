@@ -2,7 +2,7 @@ name: desktop
 on:
   pull_request:
   push:
-    branches: [main, "ports/**"]
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -15,9 +15,6 @@ jobs:
           - { os: macos-latest, name: mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    permissions:
-      # Only for the branches where the ports are made: see the last step.
-      contents: write
     env:
       OUT: ${{ github.workspace }}/out
     steps:
@@ -40,10 +37,3 @@ jobs:
         with:
           name: pane-${{ matrix.name }}
           path: out
-      # What happened, where it can be read without signing in. The branch holds only the last run.
-      - if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/ports/') }}
-        run: |
-          cd "$OUT" && rm -rf dist && echo "${{ github.sha }} ${{ job.status }}" > result.txt
-          git init -q -b log . && git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "${{ github.sha }} ${{ job.status }}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "log:refs/heads/ci-log/${GITHUB_REF_NAME#ports/}-${{ matrix.name }}"
