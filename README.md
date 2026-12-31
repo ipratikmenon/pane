@@ -12,7 +12,7 @@ A small, private web browser for Windows, with previews for Linux and Mac, writt
 - **Advertisements and trackers are blocked** in all engines, with the EasyList and EasyPrivacy filters.
 - **Tabs that sleep**, tab groups, tabs at the side, reader view, extensions, saved passwords under Windows'
   own encryption, private windows that are erased when they close.
-- **A tab menu** (Ctrl+Shift+A): search open and closed tabs, sort tabs into groups by site, and keep whole sets of tabs
+- **A tab menu** (Ctrl+Shift+A, on a Mac Shift+Cmd+A): search open and closed tabs, sort tabs into groups by site, and keep whole sets of tabs
   apart as workspaces. Closed tabs are remembered until you clear the list.
 - **AI agents can use it**, if you let them, under rules they cannot change. See below.
 
@@ -124,6 +124,14 @@ and `pane-browser --check-record FILE` tells whether a line was changed.
 The third, fourth and fifth open windows and use them by themselves. So does the last one, which
 measures memory and time next to Edge: leave the computer alone while it runs. The one before it needs a checkout of the
 [Web Platform Tests](https://github.com/web-platform-tests/wpt).
+
+On Linux and Mac:
+
+    cargo test --manifest-path press/Cargo.toml
+    cargo test --manifest-path desktop/Cargo.toml
+
+`desktop/ci/linux.sh` and `desktop/ci/mac.sh` do these, build the packages and then work the real window. They are made for
+GitHub's computers: the one for Linux installs packages, and Pane itself, with `sudo`.
 
 ## Parts
 
