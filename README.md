@@ -32,7 +32,7 @@ Memory, all processes of the browser together:
 | A chapter of the Rust book | **18 MB** | 124 MB | 184 MB |
 | BBC News | **24 MB** | 211 MB | 520 MB |
 | Ten Wikipedia articles in tabs | **85 MB** | 336 MB | 806 to 908 MB |
-| YouTube | 323 MB | 325 MB | 421 MB |
+| YouTube | 331 MB | 329 MB | 438 MB |
 
 Time from starting the program until the page is seen:
 
@@ -41,17 +41,19 @@ Time from starting the program until the page is seen:
 | A Wikipedia article | **1.1 s** | 4.5 s | 3.8 s |
 | A chapter of the Rust book | **0.8 s** | 3.6 s | 3.7 s |
 | BBC News | **1.0 s** | 3.9 s | 3.0 s |
-| YouTube | 5.1 s | **3.6 s** | 4.1 s |
+| YouTube | 4.5 s | 4.2 s | 4.5 s |
 
-- **The gain is for pages to read.** They open in press, which runs no scripts. Sites that need the full engine, like
-  YouTube, use WebView2 and take longer to open, because Pane tries press first.
+- **The gain is for pages to read.** They open in press, which runs no scripts. Sites that need the full engine
+  use WebView2 and gain little. Well-known ones, like YouTube, go to it at once. For others Pane tries press first, so
+  the first visit takes longer; it then remembers the page for 30 days.
 - press gets about half of the web standards tests right that it was given, so some pages look different in it. F8 moves
   a site to the full engine. See [COMPLIANCE.md](COMPLIANCE.md).
 - Pane blocks advertisements and Edge does not. That is part of the difference, above all on BBC News.
 
-Measured on 30 December 2026 with `tests/bench.ps1`, middle of three runs, on a laptop with a Core Ultra 5 226V, 16 GB
+Measured on 30 December 2026, YouTube on 31 December, with `tests/bench.ps1`, middle of three runs, on a laptop with a Core Ultra 5 226V, 16 GB
 and Windows 11, with live pages. Edge was version 159, with a new profile and signed out, and was measured right after
-Pane. The laptop was on battery when Pane's turn began and on its charger for Edge's, which can only have helped Edge. Memory is the private working set 8 seconds after the page shows, or 12 seconds after the last tab was opened.
+Pane. The laptop was on battery when Pane's turn began and on its charger for Edge's, which can only have helped Edge. YouTube was
+measured on battery for all three. Memory is the private working set 8 seconds after the page shows, or 12 seconds after the last tab was opened.
 
 ## Build
 

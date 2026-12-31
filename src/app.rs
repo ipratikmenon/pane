@@ -212,8 +212,11 @@ pub struct App {
     reading: Rc<Cell<bool>>,
     /// The reading engine could not start, and is left alone until the browser is.
     broken: bool,
-    /// Pages and whole sites that the reading engine handed over, and why, until the browser closes.
+    /// Pages and whole sites that the reading engine handed over, and why. Most are kept: see `Store::unfit`.
     heavy: HashMap<String, String>,
+    /// Those of them that count towards the whole site: handed over since the start, and not for a video,
+    /// which a site to read may have too.
+    strikes: HashSet<String>,
     tabs: Vec<Tab>,
     groups: Vec<Group>,
     active: usize,
@@ -673,13 +676,18 @@ impl App {
         let kind = self.choose_full(url);
         let page = url.split('#').next().unwrap_or("");
         if kind == Kind::Servo || !self.reading.get() || !url.starts_with("http") || shields::delicate(url)
-            || self.heavy.contains_key(page) || self.heavy.contains_key(site(url)) || self.keeps_login(site(url))
+            || self.heavy.contains_key(page) || self.heavy.contains_key(site(url)) || self.is_app(url) || self.keeps_login(site(url))
             // It draws pages as pictures, which a screen reader cannot read out.
             || access::screen_reader()
         {
             return kind;
         }
         Kind::Press
+    }
+
+    /// A known application, unless the user chose the reading engine for it.
+    fn is_app(&self, url: &str) -> bool {
+        shields::is_app(url) && self.store.sites.get(site(url)).and_then(|s| s.full) != Some(false)
     }
 
     /// The engine for an address when it needs scripts, cookies or typing.
@@ -718,7 +726,11 @@ impl App {
         let page = url.split('#').next().unwrap_or("").to_string();
         let here = site(url).to_string();
         self.heavy.insert(page.clone(), why.into());
-        if self.heavy.keys().any(|k| *k != page && k.contains("://") && site(k) == here) {
+        if why.contains("video") || why.contains("player") {
+            return;
+        }
+        self.strikes.insert(page.clone());
+        if self.strikes.iter().any(|k| *k != page && site(k) == here) {
             self.heavy.insert(here, why.into());
         }
     }
@@ -739,7 +751,8 @@ impl App {
     /// the pages left behind are kept for the Back button.
     fn page_for(&mut self, i: usize, url: &str, kind: Kind) -> Rc<dyn Page> {
         let private = self.store.is_private();
-        let why = self.heavy.get(url.split('#').next().unwrap_or("")).or_else(|| self.heavy.get(site(url))).cloned().unwrap_or_default();
+        let why = self.heavy.get(url.split('#').next().unwrap_or("")).or_else(|| self.heavy.get(site(url))).cloned()
+            .unwrap_or_else(|| if self.reading.get() && self.is_app(url) { "it is an application, not a page to read".into() } else { String::new() });
         let t = &mut self.tabs[i];
         t.why = why;
         t.then = None;
@@ -1020,6 +1033,12 @@ impl App {
                     if url != asked {
                         self.heavy.insert(url.split('#').next().unwrap_or("").into(), why);
                     }
+                    let now = unix_now();
+                    for k in [asked.split('#').next().unwrap_or(""), url.split('#').next().unwrap_or(""), site(&asked)] {
+                        if let Some(why) = self.heavy.get(k) {
+                            self.store.mark_unfit(k, why, now);
+                        }
+                    }
                 }
                 let kind = self.choose_full(&url);
                 self.load_in(i, &url, kind);
@@ -1190,6 +1209,8 @@ impl App {
                 let here = site(&url).to_string();
                 self.store.sites.entry(here.clone()).or_default().full = Some(full);
                 self.heavy.retain(|k, _| *k != here && site(k) != here);
+                self.strikes.retain(|k| site(k) != here);
+                self.store.unfit.retain(|k, _| *k != here && site(k) != here);
                 self.save();
                 self.go_in(&url, if full { Kind::Edge } else { Kind::Press });
             }
@@ -1428,6 +1449,10 @@ impl App {
             }
             Act::ForgetSite if self.tabs[self.active].kind == Kind::Press => self.first_in_full(a),
             Act::ForgetSite | Act::ForgetAll => {
+                // Which engine a page needed tells where the user was.
+                let here = site(&self.tabs[self.active].url).to_string();
+                self.store.unfit.retain(|k, _| matches!(a, Act::ForgetSite) && *k != here && site(k) != here);
+                self.save();
                 if matches!(a, Act::ForgetAll) {
                     self.servo.forget_all();
                     // Any page can do it for all of WebView2, but it takes one.
@@ -1479,6 +1504,8 @@ impl App {
                 self.reading.set(!self.reading.get());
                 self.broken = false;
                 self.heavy.clear();
+                self.strikes.clear();
+                self.store.unfit.clear();
                 self.save();
                 self.run(Cmd::Reload);
             }
@@ -1747,6 +1774,10 @@ impl App {
         };
         let _ = self.store.save();
     }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// AI agents: see `agent`.
@@ -2915,6 +2946,8 @@ pub fn run(o: Options) -> Result<()> {
         shields.allow.borrow_mut().extend(store.sites.iter().filter(|s| s.1.unshielded).map(|s| s.0.clone()));
         shields.hidden.borrow_mut().extend(store.sites.iter().filter(|s| !s.1.hidden.is_empty()).map(|s| (s.0.clone(), s.1.hidden.clone())));
         let session = store.session.clone();
+        let now = unix_now();
+        let heavy = store.unfit.iter().filter(|x| x.1.until > now).map(|(k, u)| (k.clone(), u.why.clone())).collect();
         keys::choose_search(&session.search);
         let servo = Apart::new(Kind::Servo, hwnd, WM_SERVO, &o.data, private, shields.clone(), Rc::new(emit));
         SERVO.set(Some(servo.clone()));
@@ -2923,7 +2956,7 @@ pub fn run(o: Options) -> Result<()> {
         let reading = Rc::new(Cell::new(!o.no_reading && !session.no_reading && o.disposable.is_none()));
         let mut a = App {
             hwnd, edit, font, field_brush: CreateSolidBrush(bgr(if dark { ui::DARK.field } else { ui::LIGHT.field })),
-            painter: Painter::new()?, edge: Edge::new(hwnd, &o.data, private, extra, session.saver, shields.clone(), reading.clone(), Rc::new(emit)), servo, press, reading, broken: false, heavy: HashMap::new(),
+            painter: Painter::new()?, edge: Edge::new(hwnd, &o.data, private, extra, session.saver, shields.clone(), reading.clone(), Rc::new(emit)), servo, press, reading, broken: false, heavy, strikes: HashSet::new(),
             data: o.data.clone(), store, shields, tabs: Vec::new(), groups: session.groups, active: 0, next_id: 1,
             closed: Vec::new(), hover: Hit::None, field: None, vertical: session.vertical, saver: session.saver,
             agents: session.agents, agent_sites: HashMap::new(), agent_did: VecDeque::new(), agent_runs: HashMap::new(), leases: HashMap::new(),

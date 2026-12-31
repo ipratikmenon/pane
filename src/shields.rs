@@ -204,6 +204,20 @@ pub fn family(site: &str) -> &str {
     &site[second + 1..]
 }
 
+/// Whether a site is known to be an application or a player, so that trying the reading engine first
+/// would only cost time. Whole hosts: the help pages of such a site are often good to read.
+#[allow(dead_code)]
+pub fn is_app(url: &str) -> bool {
+    const HOSTS: [&str; 28] = [
+        "youtube.com", "music.youtube.com", "instagram.com", "facebook.com", "messenger.com", "x.com", "twitter.com", "tiktok.com",
+        "netflix.com", "primevideo.com", "disneyplus.com", "twitch.tv", "open.spotify.com", "web.whatsapp.com", "web.telegram.org",
+        "discord.com", "mail.google.com", "docs.google.com", "drive.google.com", "calendar.google.com", "meet.google.com",
+        "maps.google.com", "photos.google.com", "outlook.live.com", "outlook.office.com", "teams.microsoft.com", "figma.com", "canva.com",
+    ];
+    let host = site(url).to_ascii_lowercase();
+    HOSTS.contains(&host.strip_prefix("m.").unwrap_or(&host))
+}
+
 /// Whether an address is part of signing in.
 #[allow(dead_code)]
 pub fn signs_in(url: &str) -> bool {
@@ -389,6 +403,16 @@ mod tests {
         assert_eq!(site(r"https://evil.com\@good.com/"), "evil.com");
         assert_eq!(site("http://[::1]:80/"), "[::1]");
         assert_eq!(site("about:blank"), "");
+    }
+
+    #[test]
+    fn applications_are_known() {
+        for u in ["https://www.youtube.com/", "https://m.youtube.com/watch?v=1", "https://YouTube.com", "https://docs.google.com/document/d/1"] {
+            assert!(is_app(u), "{u}");
+        }
+        for u in ["https://www.google.com/search?q=youtube.com", "https://notyoutube.com/", "https://youtube.com.evil.net/", "https://support.discord.com/a", "https://evil.net/@youtube.com", ""] {
+            assert!(!is_app(u), "{u}");
+        }
     }
 
     #[test]

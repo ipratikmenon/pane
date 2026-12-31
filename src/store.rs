@@ -26,6 +26,9 @@ pub enum Choice {
     Block,
 }
 
+/// The longest list of pages known to need the full engine.
+const UNFIT_MAX: usize = 1000;
+
 /// Settings for one site, keyed by [`crate::shields::site`].
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -41,6 +44,13 @@ pub struct Site {
     pub permissions: BTreeMap<String, Choice>,
     /// Parts of the page the user has hidden, as CSS selectors.
     pub hidden: Vec<String>,
+}
+
+/// Why a page or a site is not for the reading engine, and until when that is taken as true (Unix time).
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Unfit {
+    pub why: String,
+    pub until: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -95,6 +105,8 @@ pub struct Store {
     /// Oldest first.
     pub history: Vec<Page>,
     pub sites: BTreeMap<String, Site>,
+    /// What the reading engine handed over, by address without `#` or by site.
+    pub unfit: BTreeMap<String, Unfit>,
     pub session: Session,
 }
 
@@ -104,6 +116,7 @@ impl Store {
             bookmarks: read(dir, "bookmarks"),
             history: read(dir, "history"),
             sites: read(dir, "sites"),
+            unfit: read(dir, "unfit"),
             session: read(dir, "session"),
             dir: Some(dir.into()),
         }
@@ -123,6 +136,7 @@ impl Store {
         write(dir, "bookmarks", &self.bookmarks)?;
         write(dir, "history", &self.history)?;
         write(dir, "sites", &self.sites)?;
+        write(dir, "unfit", &self.unfit)?;
         write(dir, "session", &self.session)
     }
 
@@ -135,6 +149,22 @@ impl Store {
         self.history.push(Page { url: url.into(), title: title.into(), at });
         if self.history.len() > HISTORY_MAX {
             self.history.drain(..self.history.len() - HISTORY_MAX);
+        }
+    }
+
+    /// Remembers that a page (for a month) or a whole site (for a week) needs the full engine. A site that
+    /// only refused may let us in tomorrow.
+    pub fn mark_unfit(&mut self, key: &str, why: &str, now: u64) {
+        const DAY: u64 = 24 * 3600;
+        if self.is_private() || key.is_empty() {
+            return;
+        }
+        let days = if why.starts_with("the site refused") { 1 } else if key.contains("://") { 30 } else { 7 };
+        self.unfit.insert(key.into(), Unfit { why: why.into(), until: now + days * DAY });
+        self.unfit.retain(|_, u| u.until > now);
+        while self.unfit.len() > UNFIT_MAX {
+            let Some(k) = self.unfit.iter().min_by_key(|x| x.1.until).map(|x| x.0.clone()) else { break };
+            self.unfit.remove(&k);
         }
     }
 
@@ -204,6 +234,30 @@ mod tests {
         s.visit("https://a.com/", "A", 1);
         assert!(s.history.is_empty() && s.is_private());
         s.save().unwrap();
+    }
+
+    #[test]
+    fn what_needs_the_full_engine_is_kept_for_a_while() {
+        let dir = std::env::temp_dir().join(format!("pane-unfit-{}", std::process::id()));
+        let day = 24 * 3600;
+        let mut s = Store::open(&dir);
+        s.mark_unfit("https://a.com/", "it is an application", 1);
+        s.mark_unfit("https://b.com/", "the site refused or checks for a full browser", 1);
+        s.save().unwrap();
+        let mut r = Store::open(&dir);
+        assert_eq!(r.unfit.len(), 2);
+        r.mark_unfit("https://c.com/", "it is a video page", 2 * day);
+        assert_eq!(r.unfit.keys().collect::<Vec<_>>(), ["https://a.com/", "https://c.com/"]);
+        r.mark_unfit("e.com", "it is an application", 2 * day);
+        assert_eq!(r.unfit["e.com"].until, 9 * day);
+        for i in 0..UNFIT_MAX as u64 + 5 {
+            r.mark_unfit(&format!("https://d.com/{i}"), "x", 3 * day + i);
+        }
+        assert!(r.unfit.len() == UNFIT_MAX && !r.unfit.contains_key("https://a.com/"));
+        let mut p = Store::private();
+        p.mark_unfit("https://a.com/", "x", 1);
+        assert!(p.unfit.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

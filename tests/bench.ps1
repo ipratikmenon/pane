@@ -1,5 +1,5 @@
 # Memory and time of Pane next to Microsoft Edge, on the same live pages.
-#   powershell -ExecutionPolicy Bypass -File tests\bench.ps1 -exe target\release\pane-browser.exe [-runs 3] [-part pages|tabs]
+#   powershell -ExecutionPolicy Bypass -File tests\bench.ps1 -exe target\release\pane-browser.exe [-runs 3] [-part pages|tabs] [-site YouTube]
 # Opens and closes windows and keeps them on top: leave them alone while it runs.
 # A page that was measured while someone used the computer is measured again.
 # Each browser has a profile of its own. Your own browser is not touched. Edge is kept from signing in with the Windows
@@ -7,7 +7,7 @@
 # Memory: private working set of all processes of the browser together, 8 seconds after the page shows.
 # Time: from starting the program until words or pictures are seen in the middle of the window.
 # Each profile has seen the pages once before, so all browsers may use what they keep of them.
-param([Parameter(Mandatory)][string]$exe, [int]$runs = 3, [string[]]$part = @('pages', 'tabs'), [string[]]$only = @('Pane', 'Pane, WebView2 only', 'Edge'), [string]$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")
+param([Parameter(Mandatory)][string]$exe, [int]$runs = 3, [string[]]$part = @('pages', 'tabs'), [string[]]$only = @('Pane', 'Pane, WebView2 only', 'Edge'), [string]$site = '', [string]$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path $exe).Path
 Add-Type -ReferencedAssemblies System.Drawing @'
@@ -71,6 +71,7 @@ function Show-Once($name, $page, $url, $save) {
     } finally { Stop-One $p }
 }
 $pages = [ordered]@{ 'Wikipedia article' = 'https://en.wikipedia.org/wiki/Newspaper'; 'Rust book chapter' = 'https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html'; 'BBC News' = 'https://www.bbc.com/news'; 'YouTube' = 'https://www.youtube.com/' }
+@($pages.Keys) | Where-Object { $_ -notlike "*$site*" } | ForEach-Object { $pages.Remove($_) }
 $words = @{ 'Wikipedia article' = 'Newspaper - W'; 'Rust book chapter' = 'Ownership'; 'BBC News' = 'BBC News -'; 'YouTube' = 'YouTube' }
 $ten = 'Newspaper', 'Printing_press', 'Typography', 'Paper', 'Book', 'Library', 'Magazine', 'Journalism', 'Ink', 'Printing' | ForEach-Object { "https://en.wikipedia.org/wiki/$_" }
 try {

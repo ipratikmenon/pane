@@ -50,9 +50,10 @@ page on screen goes to WebView2.
 
 These go straight to WebView2 (`App::choose` in `src/app.rs`): sites where the user signs in or has a saved
 password, addresses that look like part of a sign-in or that may work only once, whatever AI agents open,
-everything while a screen reader runs,
-and pages handed over earlier in the session (after two pages, the whole site). F8 moves a site by hand
-and is remembered. The More menu switches the reading engine off.
+everything while a screen reader runs, well-known applications such as YouTube (`shields::is_app`), and
+pages handed over in the last 30 days. After two such pages in one session, video pages aside, the whole
+site goes there for a week. This is kept in `unfit.json`, never for a private window, and "Delete all
+cookies and data" empties it. F8 moves a site by hand and is remembered. The More menu switches the reading engine off.
 
 A page that is handed over is fetched twice. Someone already signed in to a site before Pane knew of it
 sees it signed out until they press F8.
