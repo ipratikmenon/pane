@@ -19,6 +19,11 @@ adblock = { version = "0.14", default-features = false, features = ["embedded-do
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_Urlmon", "Win32_System_Memory", "Win32_Security"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
+webkit6 = { version = "0.6", features = ["v2_44"] }
+libc = "0.2"
+# Turns the lists into rules for WebKit.
+adblock = { version = "0.14", default-features = false, features = ["content-blocking"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 

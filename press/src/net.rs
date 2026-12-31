@@ -1,20 +1,28 @@
-//! Requests through WinHTTP, which is part of Windows: its TLS, proxy settings and HTTP/2, at no
-//! cost to the program. Nothing is stored: no cookies, no cache, and sites are told at most the
-//! origin of the page that asked.
+//! Requests. Nothing is stored: no cookies, no cache, and sites are told at most the origin of the
+//! page that asked. How a request is made is in `net/windows.rs` and `net/unix.rs`.
 
 use std::collections::VecDeque;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
-
-use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Networking::WinHttp::*;
 
 use crate::url;
 
-/// The commonest one there is, so that it tells nothing.
-const AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+#[cfg(windows)]
+#[path = "net/windows.rs"]
+mod sys;
+#[cfg(unix)]
+#[path = "net/unix.rs"]
+mod sys;
+
+/// The commonest one there is on each system, so that it tells nothing.
+const AGENT: &str = if cfg!(windows) {
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+} else if cfg!(target_os = "macos") {
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+} else {
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+};
 const MAX: usize = 48 << 20;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -44,50 +52,18 @@ pub struct Head {
     pub gz: bool,
 }
 
-struct H(*mut c_void);
-unsafe impl Send for H {}
-unsafe impl Sync for H {}
-impl Drop for H {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
-}
-
-fn session() -> &'static H {
-    static S: OnceLock<H> = OnceLock::new();
-    S.get_or_init(|| unsafe {
-        let h = WinHttpOpen(&HSTRING::from(AGENT), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
-        let _ = WinHttpSetOption(Some(h), WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, Some(&WINHTTP_PROTOCOL_FLAG_HTTP2.to_le_bytes()));
-        let _ = WinHttpSetTimeouts(h, 8000, 8000, 10000, 15000);
-        H(h)
-    })
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().collect()
-}
-
-fn header(r: &H, what: u32) -> String {
-    let mut b = [0u16; 512];
-    let mut n = (b.len() * 2) as u32;
-    let ok = unsafe { WinHttpQueryHeaders(r.0, what, PCWSTR::null(), Some(b.as_mut_ptr().cast()), &mut n, std::ptr::null_mut()) };
-    if ok.is_ok() { String::from_utf16_lossy(&b[..n as usize / 2]) } else { String::new() }
-}
-
-fn learn_from(r: &H) {
-    let mut b = [0u16; 256];
-    let mut n = (b.len() * 2) as u32;
-    let ok = unsafe { WinHttpQueryHeaders(r.0, WINHTTP_QUERY_CUSTOM, w!("Strict-Transport-Security"), Some(b.as_mut_ptr().cast()), &mut n, std::ptr::null_mut()) };
-    // After a redirect the header is that of another site.
-    let mut a = vec![0u16; 4096];
-    let mut m = (a.len() * 2) as u32;
-    let at = unsafe { WinHttpQueryOption(r.0, WINHTTP_OPTION_URL, Some(a.as_mut_ptr().cast()), &mut m) };
-    let at = if at.is_ok() { String::from_utf16_lossy(&a[..m as usize / 2]) } else { String::new() };
-    if ok.is_ok() && at.starts_with("https:") {
-        learn(url::host(&at), &String::from_utf16_lossy(&b[..n as usize / 2]));
-    }
+/// One request, ready to be sent.
+struct Ask {
+    /// As it was asked for.
+    #[cfg(windows)]
+    url: String,
+    host: String,
+    port: u16,
+    path: String,
+    tls: bool,
+    /// The lines that say what is wanted.
+    head: String,
+    quick: bool,
 }
 
 /// Parts of an encrypted page have to be encrypted too: a style sheet that is not is refused, and a
@@ -172,6 +148,7 @@ fn fetch_as(u: &str, what: What, page: &str, stop: &AtomicBool, quick: bool, eac
             return Err("blocked".into());
         }
         let p = String::from_utf8_lossy(&percent(p.split(['?', '#']).next().unwrap_or(p))).into_owned();
+        let p = if cfg!(windows) { p } else { format!("/{}", p.trim_start_matches('/')) };
         let b = std::fs::read(&p).map_err(|e| e.to_string())?;
         let ctype = if p.ends_with(".txt") { "text/plain" } else { "text/html" };
         let h = Head { status: 200, url: u.into(), ctype: ctype.into(), gz: false };
@@ -181,62 +158,18 @@ fn fetch_as(u: &str, what: What, page: &str, stop: &AtomicBool, quick: bool, eac
     let safer = secure_part(u, what, page)?;
     let u = safer.as_deref().unwrap_or(u);
     let (host, port, path, tls) = url::target(u).ok_or("not a web address")?;
-    let why = |e: windows::core::Error| match e.code().0 as u32 & 0xFFFF {
-        12002 => "the site does not answer".to_string(),
-        12007 => "there is no such site".to_string(),
-        12029 | 12030 => "the site cannot be reached".to_string(),
-        12175 | 12037 | 12038 | 12044 | 12045 | 12057 | 12157 | 12169 | 12170 | 12179 => "the connection to the site is not secure".to_string(),
-        _ => e.message(),
+    // Whether a certificate was taken back is not asked: that costs about a second on the first
+    // visit to each site, and nothing of the user's is ever sent from here.
+    let accept = match what {
+        What::Page => "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        What::Css => "text/css,*/*;q=0.1",
+        What::Image => "image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
     };
-    unsafe {
-        let c = H(WinHttpConnect(session().0, &HSTRING::from(host), port, 0));
-        let flags = if tls { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        let r = H(WinHttpOpenRequest(c.0, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags));
-        if r.0.is_null() {
-            return Err(why(windows::core::Error::from_thread()));
-        }
-        let _ = WinHttpSetOption(Some(r.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&WINHTTP_DISABLE_COOKIES.to_le_bytes()));
-        if quick {
-            let _ = WinHttpSetTimeouts(r.0, 3000, 3000, 5000, 10000);
-        }
-        // Whether a certificate was taken back is not asked: that costs about a second on the first
-        // visit to each site, and nothing of the user's is ever sent from here.
-        let accept = match what {
-            What::Page => "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-            What::Css => "text/css,*/*;q=0.1",
-            What::Image => "image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
-        };
-        let mut head = format!("Accept: {accept}\r\nAccept-Language: en-US,en;q=0.9\r\nAccept-Encoding: gzip\r\nDNT: 1\r\nSec-GPC: 1\r\n");
-        if what != What::Page && page.starts_with("http") {
-            head.push_str(&format!("Referer: {}/\r\n", url::origin(page)));
-        }
-        WinHttpSendRequest(r.0, Some(&wide(&head)), None, 0, 0, 0).map_err(why)?;
-        WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(why)?;
-        let mut h = Head { ctype: header(&r, WINHTTP_QUERY_CONTENT_TYPE), gz: header(&r, WINHTTP_QUERY_CONTENT_ENCODING).contains("gzip"), ..Default::default() };
-        h.status = header(&r, WINHTTP_QUERY_STATUS_CODE).parse().unwrap_or(0);
-        if tls {
-            learn_from(&r);
-        }
-        let mut b = vec![0u16; 4096];
-        let mut n = (b.len() * 2) as u32;
-        h.url = match WinHttpQueryOption(r.0, WINHTTP_OPTION_URL, Some(b.as_mut_ptr().cast()), &mut n) {
-            Ok(()) => String::from_utf16_lossy(&b[..n as usize / 2]).trim_end_matches('\0').to_string(),
-            Err(_) => u.to_string(),
-        };
-        let mut buf = vec![0u8; 32 << 10];
-        let mut total = 0;
-        loop {
-            if stop.load(Ordering::Relaxed) {
-                return Err("stopped".into());
-            }
-            let mut n = 0;
-            WinHttpReadData(r.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n).map_err(why)?;
-            total += n as usize;
-            if n == 0 || !each(&h, &buf[..n as usize]) || total > MAX {
-                return Ok(h);
-            }
-        }
+    let mut head = format!("Accept: {accept}\r\nAccept-Language: en-US,en;q=0.9\r\nAccept-Encoding: gzip\r\nDNT: 1\r\nSec-GPC: 1\r\n");
+    if what != What::Page && page.starts_with("http") {
+        head.push_str(&format!("Referer: {}/\r\n", url::origin(page)));
     }
+    sys::request(Ask { #[cfg(windows)] url: u.into(), host, port, path, tls, head, quick }, stop, each)
 }
 
 /// All of it at once.
@@ -322,10 +255,7 @@ pub fn spawn(first: bool, job: impl FnOnce() + Send + 'static) {
     l.threads += 1;
     drop(l);
     let made = std::thread::Builder::new().stack_size(2 << 20).spawn(|| {
-        unsafe {
-            use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        sys::begin();
         let mut l = LINE.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             if let Some(j) = l.jobs.pop_front() {
@@ -343,8 +273,9 @@ pub fn spawn(first: bool, job: impl FnOnce() + Send + 'static) {
                 break;
             }
         }
+        let last = l.threads == 0;
         drop(l);
-        unsafe { windows::Win32::System::Com::CoUninitialize() };
+        sys::end(last);
     });
     if made.is_err() {
         LINE.lock().unwrap_or_else(|e| e.into_inner()).threads -= 1;
