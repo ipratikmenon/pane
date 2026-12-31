@@ -121,6 +121,7 @@ fn open(app: &gtk::Application, o: Options) {
     keys.connect_key_pressed(|_, k, code, m| {
         let mut used = false;
         with(|a| used = a.key(k, code, m));
+        if std::env::var_os("PANE_DEBUG").is_some() { eprintln!("DEBUG key {k:?} {code} {m:?} {used}"); }
         if used { glib::Propagation::Stop } else { glib::Propagation::Proceed }
     });
     a.ui.window.add_controller(keys);

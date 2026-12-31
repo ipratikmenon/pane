@@ -85,6 +85,8 @@ sudo apt-get install -y -qq "$package" >/dev/null
 (cd "$OUT/dist" && ls -l && sha256sum *)
 
 # ---- The real program, as it was installed ----
+# Rules for all sites leave out plain numbers.
+echo '127.0.0.1 news.example' | sudo tee -a /etc/hosts
 # Ubuntu's own guard stays on, as on the computer of a user.
 sysctl kernel.apparmor_restrict_unprivileged_userns || true
 xvfb-run -a -s "-screen 0 1280x880x24 -nolisten tcp" dbus-run-session -- python3 desktop/linux/test.py /usr/bin/pane

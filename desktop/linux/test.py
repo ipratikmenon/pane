@@ -320,7 +320,7 @@ def usual():
     for x in webkit(p):
         subprocess.run(["sudo", "kill", "-KILL", str(x)])
     title("a crash is told in the title", r"^Crashed: press Reload - Pane$")
-    key("F5")
+    key("F5", pause=1)
     title("Reload brings the page back", r"^Mail - Pane$")
     shot("light-after-crash")
     key("Escape")
@@ -335,7 +335,7 @@ def usual():
     easy = Path(lists, "list0.txt").read_text()
     PAGES["/ads"] = PAGES["/ads"].replace("ADCLASS", re.search(r"^##\.([A-Za-z][\w-]+)$", easy, re.M)[1])
     time.sleep(3)
-    go(SITE + "/ads")
+    go(SITE.replace("127.0.0.1", "news.example") + "/ads")
     title("ads are blocked and their places hidden", r"^ads blocked hidden gpc true - Pane$", 40)
 
     print("== the end, and again", flush=True)
