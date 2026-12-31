@@ -117,6 +117,7 @@ fn order(a: &std::rc::Rc<App>, l: &str) -> Option<Value> {
         "go" => {
             let v = a.core.borrow_mut().typed(rest);
             a.act(v);
+            a.focus_page();
         }
         "run" => {
             let c = [Cmd::NewTab, Cmd::CloseTab, Cmd::Reopen, Cmd::NextTab, Cmd::Tabs, Cmd::Back, Cmd::Forward, Cmd::Reload, Cmd::VerticalTabs, Cmd::Find, Cmd::Full, Cmd::Address, Cmd::NewPrivate, Cmd::ZoomIn, Cmd::ZoomReset, Cmd::Bookmark]

@@ -76,6 +76,8 @@ pub struct App {
     /// Length of what was typed, to tell adding from deleting.
     typed: Cell<usize>,
     asking: Cell<bool>,
+    /// The tab that `show` showed last.
+    shown: Cell<TabId>,
     dirty: Cell<bool>,
     spinning: Cell<bool>,
     updating: Cell<bool>,
@@ -497,7 +499,7 @@ impl App {
             mtm, guard: reading::guard(o.data.clone()), data: o.data, private: o.private, core: RefCell::new(core), window, frame, stage, field, boss,
             dark: Cell::new(dark_now(&n)), engine: OnceCell::new(), webs: RefCell::default(), pages: RefCell::default(), leaving: RefCell::default(), states: RefCell::default(),
             notes: RefCell::default(), hidden: RefCell::default(), icons: RefCell::default(), menu: RefCell::new(None), menu_closed: Cell::new(None), find: OnceCell::new(),
-            notice: RefCell::new(None), alert: RefCell::new(None), typed: Cell::new(0), asking: Cell::new(false), dirty: Cell::new(false), spinning: Cell::new(false), updating: Cell::new(false),
+            notice: RefCell::new(None), alert: RefCell::new(None), typed: Cell::new(0), asking: Cell::new(false), shown: Cell::new(0), dirty: Cell::new(false), spinning: Cell::new(false), updating: Cell::new(false),
         });
         APP.set(Some(a.clone()));
         a.tell_shields();
@@ -651,8 +653,8 @@ impl App {
             p.look(press::view::View::wake);
             p.fit();
         }
-        // The page that is shown takes the keys over from the one that is hidden.
-        if had_focus {
+        // The page that is shown takes the keys over from the one that is hidden, and from what was typed for that one.
+        if self.shown.replace(id) != id && (had_focus || self.editing()) {
             self.focus_page();
         }
         self.find_close();
@@ -726,6 +728,7 @@ impl App {
     pub fn open(&self, url: &str) {
         let v = self.core.borrow_mut().open(&keys::to_url(url));
         self.act(v);
+        self.focus_page();
         self.window.makeKeyAndOrderFront(None);
         #[allow(deprecated)]
         NSApplication::sharedApplication(self.mtm).activateIgnoringOtherApps(true);

@@ -33,7 +33,7 @@ impl Engine {
                 WKWebsiteDataStore::defaultDataStore(a.mtm)
             } else {
                 // WebKit chooses the folder itself (~/Library/WebKit/io.github.ipratikmenon.pane/WebsiteDataStore/ID).
-                WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(id_of(&a.data)), a.mtm)
+                WKWebsiteDataStore::dataStoreForIdentifier(&number(id_of(&a.data)), a.mtm)
             }
         };
         // The same words as Safari here: sites look for its version.
@@ -55,6 +55,13 @@ fn id_of(p: &Path) -> [u8; 16] {
     id[6] = id[6] & 0x0f | 0x80;
     id[8] = id[8] & 0x3f | 0x80;
     id
+}
+
+/// Foundation takes the bytes in a way that `objc2` does not let through, so it gets the number as text.
+fn number(id: [u8; 16]) -> Retained<NSUUID> {
+    let h: Vec<String> = id.chunks(2).map(|c| format!("{:02X}{:02X}", c[0], c[1])).collect();
+    let s = format!("{}{}-{}-{}-{}-{}{}{}", h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+    NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(&s)).expect("a number of the right form")
 }
 
 define_class!(
@@ -853,5 +860,6 @@ mod tests {
     fn a_folder_has_its_own_number() {
         let (a, b) = (id_of(Path::new("/tmp/a")), id_of(Path::new("/tmp/b")));
         assert!(a != b && a == id_of(Path::new("/tmp/a")) && a[6] >> 4 == 8);
+        assert_eq!(number(*b"0123456789abcdef").UUIDString().to_string(), "30313233-3435-3637-3839-616263646566");
     }
 }
