@@ -1,7 +1,7 @@
 # What has been tested
 
-State of 30 December 2026. This is not a certificate: nobody outside the project has looked at Pane. "Tested" means
-that a test here ran and passed on one computer with Windows 11.
+State of 31 December 2026. This is not a certificate: nobody outside the project has looked at Pane. "Tested" means
+that a test here ran and passed on one computer with Windows 11. All of it is about Windows, but for the part on Linux and Mac.
 
 Pane is a wrapper for most pages (WebView2) and an engine of its own for pages one reads (press). WebView2's
 standards, sandbox and security updates are Microsoft's work, and Pane has not tested them again.
@@ -21,10 +21,28 @@ standards, sandbox and security updates are Microsoft's work, and Pane has not t
 | Files through pictures | **Fixed and tested.** An SVG picture could name a file on the computer. |
 | Fuzzing | **Done in part.** About 450,000 broken pages, style sheets, pictures and addresses after three crashes were fixed, and about 9,800 more guided by the code they reach (`tests/guided.ps1`), without a crash. Without AddressSanitizer, which this computer does not have; the guided run checks for overflows instead. WebView2 and Servo are not fuzzed here. |
 | Private windows | **Tested.** After closing, their folder is gone and no file in Pane's data folder names the visited page. Windows' own traces (DNS cache, memory pages) are not looked at. |
-| Known holes in dependencies | **Checked** on the day above against OSV. Pane and press: none. Servo, which is optional and not part of the build: cookie 0.16.2 (needs `fork()`, which Windows does not have) and libsqlite3-sys 0.36.0 (needs a prepared database file on this computer) cannot be updated before Servo does it. Several of its crates are unmaintained. |
-| Accessibility | **Tested in part.** `tests/access.ps1` finds, reads and presses Pane's tabs, buttons, address and side panel through UI Automation, which screen readers use (12 checks). F10 opens the menu. press draws pages as pictures, so pages go to WebView2 while a screen reader runs; that switch itself is not tested. Not tried with Narrator or NVDA, nor by someone who relies on one. |
+| Known holes in dependencies | **Checked** on 31 December against OSV. Pane and press, on all three systems (257 libraries): none. Servo, which is optional and not part of the build: cookie 0.16.2 (needs `fork()`, which Windows does not have) and libsqlite3-sys 0.36.0 (needs a prepared database file on this computer) cannot be updated before Servo does it. Several of its crates are unmaintained. |
+| Accessibility | **Tested in part.** `tests/access.ps1` finds, reads and presses Pane's tabs, buttons, address and side panel through UI Automation, which screen readers use (12 checks), and `tests/tabs.ps1` works the tab menu the same way. F10 opens the menu. press draws pages as pictures, so pages go to WebView2 while a screen reader runs; that switch itself is not tested. Not tried with Narrator or NVDA, nor by someone who relies on one. |
+| Closed tabs and workspaces | Kept in Pane's data folder as `closed.json` (the last 50) and `workspaces.json`, readable like the history. **Tested:** the list comes back after a restart and is empty on the disk once cleared, and a private window writes neither. |
 | Updates, signature | **Missing.** Pane is not signed, which needs a certificate that has to be bought, and does not update itself. The menu opens the page with new versions. WebView2 is updated by Windows. |
 | Video, audio, WebRTC, performance suites | **Not tested** as such. They are WebView2's. |
+
+## Linux and Mac (previews)
+
+Tested on GitHub's computers, by `desktop/linux/test.py` (Ubuntu, on a screen that exists only in memory) and
+`desktop/mac/test.py` (macOS). They start the real program, press its keys and buttons, and look at the result.
+
+| Area | State |
+| --- | --- |
+| Pages, tabs, workspaces, tab menu, find, downloads, permissions, light and dark | **Tested.** |
+| Certificates | **Tested in part.** An expired one is refused by WebKit in both programs. press refuses expired, wrong host, self-signed and untrusted root. Revoked ones and old encryption were not tried. |
+| Private windows | **Tested.** Nothing of the page is found on the disk afterwards. |
+| Ads and trackers | **Tested** with prepared pages. WebKit takes fewer kinds of rules than Pane has on Windows. |
+| Fuzzing of press | **Done in part.** About 45,000 broken pages on each, without a crash. |
+| Sandbox of press | **Missing.** On Windows it has a locked-down process of its own. Here it runs inside the browser: a hole in it would reach whatever the user can reach. The menu switches it off. |
+| Screen readers | **Not tested.** |
+| Agent mode, password store, extensions | **Not there.** |
+| Updates, signature | **Missing**, as on Windows. |
 
 ## Agent mode
 

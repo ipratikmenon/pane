@@ -107,6 +107,8 @@ pub struct Web {
     scripts: UserContentManager,
     /// The ad filter is on for the page that is here.
     guarded: Cell<bool>,
+    /// The address was asked for a second time, because the first answer said too little.
+    again: Cell<bool>,
     /// The rules that hide parts of the page that is here.
     hiding: RefCell<String>,
     /// Its process has died.
@@ -122,7 +124,7 @@ impl Web {
             Some(f) => b.related_view(f).build(),
             None => b.web_context(&e.context).network_session(&e.session).build(),
         };
-        let w = Rc::new(Web { id, view, scripts, guarded: Cell::new(false), hiding: RefCell::default(), crashed: Cell::new(false) });
+        let w = Rc::new(Web { id, view, scripts, guarded: Cell::new(false), again: Cell::new(false), hiding: RefCell::default(), crashed: Cell::new(false) });
         w.prepare(app, "");
         w.listen();
         w
@@ -130,6 +132,7 @@ impl Web {
 
     pub fn go(&self, a: &App, e: &Engine, url: &str) {
         let url = strip_tracking(url).unwrap_or_else(|| url.into());
+        self.again.set(false);
         let view = self.view.clone();
         e.when_ready(a, move |_| view.load_uri(&url));
     }
@@ -260,12 +263,20 @@ impl Web {
                 _ => {}
             }
         }));
-        v.connect_load_failed(|v, _, url, e| {
+        v.connect_load_failed(move |v, _, url, e| {
             if e.matches(NetworkError::Cancelled) || e.matches(PolicyError::FrameLoadInterruptedByPolicyChange) {
                 return false;
             }
-            // The rest of a page that was refused. It must not cover the reason.
+            // WebKit sometimes says only this of a site whose certificate it refuses. Asked again, it gives the reason.
             if e.matches(gio::IOErrorEnum::Cancelled) {
+                let mut first = false;
+                with(|a| first = a.web(id).is_some_and(|w| !w.again.replace(true)));
+                if first {
+                    let (v, url) = (v.clone(), url.to_string());
+                    glib::idle_add_local_once(move || v.load_uri(&url));
+                } else {
+                    sorry(v, url, "This page cannot be opened", "The connection was broken off. The site may be unsafe or out of order.");
+                }
                 return true;
             }
             sorry(v, url, "This page cannot be opened", e.message());

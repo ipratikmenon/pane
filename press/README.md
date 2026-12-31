@@ -58,6 +58,15 @@ cookies and data" empties it. F8 moves a site by hand and is remembered. The Mor
 A page that is handed over is fetched twice. Someone already signed in to a site before Pane knew of it
 sees it signed out until they press F8.
 
+## On Linux and Mac
+
+The same engine, with other parts for what Windows brings along: fontconfig and `skrifa`, or CoreText, for letters, `rustls` with the
+system's certificates for the network, and Rust decoders for pictures. `press --shot` works there; its own small window is only on
+Windows. Pane for Linux and Mac runs press inside the browser, not in a process of its own.
+
+There it speaks HTTP/1.1 only, knows proxies from environment variables and a Mac's settings but no PAC files, and ignores the
+rotation and colour profile of photos.
+
 ## The parts
 
 | File | Does |

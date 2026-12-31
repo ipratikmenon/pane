@@ -2,7 +2,9 @@
 
 # Pane
 
-A small, private web browser for Windows, written in Rust. The program is one file of a few megabytes.
+A small, private web browser for Windows, with previews for Linux and Mac, written in Rust. The program is one file of a few megabytes.
+
+**[Download](https://github.com/ipratikmenon/pane/releases)**
 
 - **Two engines, chosen by page.** Articles, docs and news open in *press*, an engine of our own that shows a
   page in 10 to 23 MB. Everything else goes to WebView2, the engine of Microsoft Edge, which Windows brings
@@ -10,19 +12,36 @@ A small, private web browser for Windows, written in Rust. The program is one fi
 - **Advertisements and trackers are blocked** in all engines, with the EasyList and EasyPrivacy filters.
 - **Tabs that sleep**, tab groups, tabs at the side, reader view, extensions, saved passwords under Windows'
   own encryption, private windows that are erased when they close.
+- **A tab menu** (Ctrl+Shift+A): search open and closed tabs, sort tabs into groups by site, and keep whole sets of tabs
+  apart as workspaces. Closed tabs are remembered until you clear the list.
 - **AI agents can use it**, if you let them, under rules they cannot change. See below.
 
 What has been tested and what has not is in [COMPLIANCE.md](COMPLIANCE.md). Read it before you rely on Pane.
 
-**Built on Windows 11** (64-bit), in Rust with Microsoft's C++ build tools, and tested there. Pages are shown by our own
-engine, press, and by Microsoft's WebView2.
+## Systems
 
-**Coming soon: Mac and Linux.** Today Pane runs on Windows only.
+| | Windows | Linux (preview) | Mac (preview) |
+| --- | --- | --- | --- |
+| Needs | Windows 10 or 11, 64-bit | GTK 4.12, WebKitGTK 6.0: Ubuntu 24.04, Debian 13, Fedora 40 or later | macOS 14 or later, Apple or Intel chip |
+| Engines | press, WebView2, Servo | press, WebKitGTK | press, WebKit |
+| Tabs, groups, tab menu, workspaces, tabs at the side | yes | yes | yes |
+| Ads and trackers blocked, private windows | yes | yes | yes |
+| Bookmarks, history, permissions, downloads | yes | yes | yes |
+| AI agents, password store, extensions, reader view, side panel | yes | no | no |
+| Reading engine in a locked-down process of its own | yes | no | no |
+
+**Built on Windows 11** (64-bit), in Rust with Microsoft's C++ build tools, and tested there. The previews are built and tested by GitHub, by programs that press the
+buttons. No person has used them for long yet, so please report what is wrong.
+
+No file is signed, so Windows and macOS warn you. On a Mac, try to open Pane once, then allow it in System Settings, Privacy &
+Security, "Open Anyway".
 
 **Open to build on.** You are welcome to build on top of Pane: fork it, change it, and send ideas or changes
 through issues and pull requests.
 
 ## How much it needs
+
+All of this is about Windows. The previews were not compared with other browsers.
 
 Memory, all processes of the browser together:
 
@@ -57,7 +76,13 @@ measured on battery for all three. Memory is the private working set 8 seconds a
 
 ## Build
 
-Needs Rust and the C++ build tools of Visual Studio.
+On Linux and Mac, with Rust:
+
+    cargo build --release --manifest-path desktop/Cargo.toml
+
+`desktop/ci/linux.sh` names the packages that Linux needs, and `desktop/ci/mac.sh` makes the app for a Mac.
+
+On Windows, with Rust and the C++ build tools of Visual Studio:
 
     cargo build --release
 
@@ -90,12 +115,13 @@ and `pane-browser --check-record FILE` tells whether a line was changed.
     cargo test --manifest-path press\Cargo.toml
     powershell -ExecutionPolicy Bypass -File tests\agent.ps1 -exe target\release\pane-browser.exe
     powershell -ExecutionPolicy Bypass -File tests\access.ps1 -exe target\release\pane-browser.exe
+    powershell -ExecutionPolicy Bypass -File tests\tabs.ps1 -exe target\release\pane-browser.exe
     cargo run --release --manifest-path press\Cargo.toml --example fuzz 1 60
     powershell -ExecutionPolicy Bypass -File tests\guided.ps1
     cargo run --release --manifest-path press\Cargo.toml --example wpt CHECKOUT 0 1 css/CSS2
     powershell -ExecutionPolicy Bypass -File tests\bench.ps1 -exe target\release\pane-browser.exe
 
-The third and fourth open windows and use them by themselves. So does the last one, which
+The third, fourth and fifth open windows and use them by themselves. So does the last one, which
 measures memory and time next to Edge: leave the computer alone while it runs. The one before it needs a checkout of the
 [Web Platform Tests](https://github.com/web-platform-tests/wpt).
 
@@ -104,6 +130,7 @@ measures memory and time next to Edge: leave the computer alone while it runs. T
 | Folder | |
 | --- | --- |
 | `src` | The browser: window, tabs, filters, passwords, agents |
+| `desktop` | The windows for Linux and Mac. They share tabs, filters and more with `src` |
 | `press` | The reading engine. [How it works](press/README.md) |
 | `servo` | Servo as an engine for single sites |
 | `tests` | Agent mode and screen readers, tested against the real browser |

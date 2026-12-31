@@ -408,12 +408,14 @@ def the_web():
     shot("light-youtube")
     memory(p, "YouTube")
     end(p)
-    p = start("https://expired.badssl.com/")
-    title("a site with an old certificate is not shown", r"^This page is not safe to open - Pane$", 60)
-    time.sleep(2)
-    check("nor its title", not wait(r"^expired", 2))
-    shot("light-unsafe")
-    end(p)
+    # More than once: what WebKit says of it is a matter of timing.
+    for n in range(4):
+        p = start("https://expired.badssl.com/")
+        title("a site with an old certificate is not shown", r"^This page is not safe to open - Pane$", 60)
+        time.sleep(1)
+        check("nor its title", not wait(r"^expired", 2))
+        shot("light-unsafe")
+        end(p)
 
 
 def dark():
