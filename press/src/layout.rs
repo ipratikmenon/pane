@@ -1986,7 +1986,10 @@ impl<'a> Lay<'a> {
             if g.k == Sk::Text {
                 if let Some((p, _, pw)) = &mut run {
                     // Joined pieces must also be neighbours in the text.
-                    if p.st == g.st && p.font == g.font && p.link == g.link && p.raise == g.raise && p.b + u32::from(pre > 0.0) == g.a {
+                    // The space between them is drawn in their font, which may not be the one it was
+                    // measured in: emoji fonts of other systems have very wide ones.
+                    let fits = cfg!(windows) || pre == 0.0 || (text::face(g.font).width(" ", self.sty(g.st).size, self.sty(g.st).ls) - pre).abs() < 0.1;
+                    if p.st == g.st && p.font == g.font && p.link == g.link && p.raise == g.raise && p.b + u32::from(pre > 0.0) == g.a && fits {
                         *pw += pre + g.w;
                         p.b = g.b;
                         joined = true;

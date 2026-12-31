@@ -13,6 +13,9 @@ use skrifa::outline::{DrawSettings, Engine, GlyphStyles, HintingInstance, Hintin
 use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 use zeno::Command;
 
+#[path = "colr.rs"]
+mod colr;
+
 use super::{add, known, Face, FontId, Known, G};
 use crate::html::Map;
 use crate::mem::Mapped;
@@ -46,6 +49,7 @@ struct Fc {
     find: unsafe extern "C" fn(P, P, *mut c_int) -> P,
     get_str: unsafe extern "C" fn(P, *const c_char, c_int, *mut *mut c_char) -> c_int,
     get_int: unsafe extern "C" fn(P, *const c_char, c_int, *mut c_int) -> c_int,
+    get_bool: unsafe extern "C" fn(P, *const c_char, c_int, *mut c_int) -> c_int,
     weight: unsafe extern "C" fn(c_int) -> c_int,
 }
 
@@ -77,6 +81,7 @@ fn fc() -> Option<&'static Fc> {
             find: f!(c"FcFontMatch"),
             get_str: f!(c"FcPatternGetString"),
             get_int: f!(c"FcPatternGetInteger"),
+            get_bool: f!(c"FcPatternGetBool"),
             weight: f!(c"FcWeightFromOpenType"),
         })
     })
@@ -91,6 +96,7 @@ struct Found {
     vars: String,
     slant: i32,
     weight: i32,
+    color: bool,
 }
 
 fn ask(names: &[&str], c: Option<char>, weight: u16, italic: bool) -> Option<Found> {
@@ -132,6 +138,8 @@ fn ask(names: &[&str], c: Option<char>, weight: u16, italic: bool) -> Option<Fou
             (fc.get_int)(m, what.as_ptr(), 0, &mut n);
             n
         };
+        let mut color = 0;
+        (fc.get_bool)(m, c"color".as_ptr(), 0, &mut color);
         let f = text(c"file", 0).map(|file| Found {
             file,
             index: int(c"index"),
@@ -139,6 +147,7 @@ fn ask(names: &[&str], c: Option<char>, weight: u16, italic: bool) -> Option<Fou
             vars: text(c"fontvariations", 0).unwrap_or_default(),
             slant: int(c"slant"),
             weight: int(c"weight"),
+            color: color != 0,
         });
         (fc.drop)(m);
         f
@@ -237,13 +246,24 @@ fn open(k: &mut Known, f: &Found, weight: u16, italic: bool) -> Option<FontId> {
     Some(id)
 }
 
+/// Characters that are shown in colour everywhere, though some fonts for text have them in black.
+fn is_emoji(c: u32) -> bool {
+    matches!(c, 0x1F300..=0x1F64F | 0x1F680..=0x1F6FF | 0x1F7E0..=0x1F7EB | 0x1F900..=0x1F9FF | 0x1FA70..=0x1FAFF | 0x2705 | 0x274C | 0x2764 | 0x2B50)
+}
+
+/// Whether this system has a font for them. Asked without `known`, which may be in use.
+fn has_emoji() -> bool {
+    static HAS: OnceLock<bool> = OnceLock::new();
+    *HAS.get_or_init(|| ask(&["emoji"], Some('😀'), 400, false).is_some_and(|f| f.color))
+}
+
 pub fn load(f: &Face, cps: &[u32]) -> Vec<G> {
     let font = &f.face;
     let (map, m) = (font.font.charmap(), font.font.glyph_metrics(Size::unscaled(), &font.at));
     let extra = if f.fake_bold { f.upem / 50.0 } else { 0.0 };
     cps.iter()
         .map(|c| {
-            let g = map.map(*c).unwrap_or_default();
+            let g = if !f.color && is_emoji(*c) && has_emoji() { GlyphId::NOTDEF } else { map.map(*c).unwrap_or_default() };
             let gid = u16::try_from(g.to_u32()).unwrap_or(0);
             G { gid, adv: (m.advance_width(GlyphId::from(gid)).unwrap_or(0.0) + extra) as u16 }
         })
@@ -260,7 +280,7 @@ pub fn other(c: char, _like: FontId, bold: bool, italic: bool) -> Option<FontId>
         return None;
     }
     let weight = if bold { 700 } else { 400 };
-    let kind = if c >= '\u{1F000}' { "emoji" } else { "sans-serif" };
+    let kind = if c >= '\u{1F000}' || is_emoji(c as u32) { "emoji" } else { "sans-serif" };
     let f = ask(&[kind], Some(c), weight, italic).and_then(|f| open(&mut known(), &f, weight, italic));
     let f = f.filter(|f| super::face(*f).has(c));
     if f.is_none() {
@@ -378,7 +398,7 @@ pub fn ink(f: &Face, gid: u16, size: f32, sub: f32, lcd: bool) -> Option<(R, Vec
 
 /// A glyph that has its own colours (emoji), as 0xAARRGGBB with the colour multiplied by alpha.
 pub fn picture(f: &Face, gid: u16, size: f32) -> Option<(R, Vec<u32>)> {
-    let g = f.face.font.bitmap_strikes().glyph_for_size(Size::new(size), GlyphId::from(gid))?;
+    let Some(g) = f.face.font.bitmap_strikes().glyph_for_size(Size::new(size), GlyphId::from(gid)) else { return colr::picture(f, gid, size) };
     let k = size / g.ppem_y.max(1.0);
     let (w, h) = ((g.width as f32 * k).round().max(1.0), (g.height as f32 * k).round().max(1.0));
     let x = ((g.bearing_x + g.inner_bearing_x) * k).round() as i32;

@@ -84,21 +84,84 @@ struct Patience {
     answer: Duration,
 }
 
-/// The proxy of the environment for a site: its host and port.
-fn proxy(host: &str, tls: bool) -> Option<(String, u16)> {
-    let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
-    let all = || var("all_proxy").or_else(|| var("ALL_PROXY"));
-    let p = if tls { var("https_proxy").or_else(|| var("HTTPS_PROXY")) } else { var("http_proxy") }.or_else(all)?;
-    let not = var("no_proxy").or_else(|| var("NO_PROXY")).unwrap_or_default();
+/// Something between here and the site.
+struct Proxy {
+    socks: bool,
+    host: String,
+    port: u16,
+}
+
+/// What the environment says, and on a Mac the settings of the system.
+fn proxy(host: &str, tls: bool) -> Option<Proxy> {
     let own = host == "localhost" || host.ends_with(".localhost") || host.starts_with("127.") || host == "[::1]";
-    if own || not.split(',').map(|n| n.trim().trim_start_matches("*.").trim_start_matches('.')).any(|n| n == "*" || !n.is_empty() && (host == n || host.strip_suffix(n).is_some_and(|r| r.ends_with('.')))) {
+    if own {
         return None;
     }
-    let p = if p.contains("://") { p } else { format!("http://{p}") };
-    // `target` knows `http` only. For any other kind the request fails: going around a proxy
-    // would tell the network what it was set up to hide.
-    let (h, port, _, _) = url::target(&p).unwrap_or(("invalid".into(), 80, String::new(), false));
-    Some((h, port))
+    let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
+    let all = || var("all_proxy").or_else(|| var("ALL_PROXY"));
+    let Some(p) = if tls { var("https_proxy").or_else(|| var("HTTPS_PROXY")) } else { var("http_proxy") }.or_else(all) else {
+        #[cfg(target_os = "macos")]
+        return settings::proxy(host, tls);
+        #[cfg(not(target_os = "macos"))]
+        return None;
+    };
+    let not = var("no_proxy").or_else(|| var("NO_PROXY")).unwrap_or_default();
+    if not.split(',').any(|n| excepted(host, n)) {
+        return None;
+    }
+    let (kind, rest) = p.split_once("://").unwrap_or(("http", &p));
+    // A kind that is not known here leads nowhere: going around a proxy would tell the network what
+    // it was set up to hide.
+    let to = if ["http", "socks5", "socks5h"].contains(&kind) { url::target(&format!("http://{rest}")) } else { None };
+    let (host, port, _, _) = to.unwrap_or(("invalid".into(), 80, String::new(), false));
+    Some(Proxy { socks: kind != "http", host, port })
+}
+
+/// Whether a site is one of those that need no proxy: `a.com`, `.a.com`, `*.a.com` or `*`.
+fn excepted(host: &str, n: &str) -> bool {
+    let n = n.trim().to_ascii_lowercase();
+    let n = n.trim_start_matches("*.").trim_start_matches('.');
+    n == "*" || !n.is_empty() && (host == n || host.strip_suffix(n).is_some_and(|r| r.ends_with('.')))
+}
+
+/// The network settings of the Mac.
+#[cfg(target_os = "macos")]
+mod settings {
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+
+    #[link(name = "CFNetwork", kind = "framework")]
+    extern "C" {
+        fn CFNetworkCopySystemProxySettings() -> CFDictionaryRef;
+    }
+
+    pub fn proxy(host: &str, tls: bool) -> Option<super::Proxy> {
+        let d: CFDictionary<CFString, CFType> = unsafe {
+            let d = CFNetworkCopySystemProxySettings();
+            if d.is_null() {
+                return None;
+            }
+            CFDictionary::wrap_under_create_rule(d)
+        };
+        let get = |k: String| d.find(&CFString::from(&k[..])).map(|v| v.clone());
+        let num = |k: String| get(k)?.downcast::<CFNumber>()?.to_i64();
+        let on = |k: &str| num(format!("{k}Enable")) == Some(1);
+        let kind = [if tls { "HTTPS" } else { "HTTP" }, "SOCKS"].into_iter().find(|k| on(k))?;
+        if let Some(l) = get("ExceptionsList".into()).and_then(|l| l.downcast::<CFArray>()) {
+            for i in l.iter() {
+                let n = unsafe { CFType::wrap_under_get_rule(*i) };
+                if n.downcast::<CFString>().is_some_and(|n| super::excepted(host, &n.to_string())) {
+                    return None;
+                }
+            }
+        }
+        let to = get(format!("{kind}Proxy"))?.downcast::<CFString>()?.to_string();
+        let port = num(format!("{kind}Port")).and_then(|p| u16::try_from(p).ok()).unwrap_or(if kind == "SOCKS" { 1080 } else { 8080 });
+        Some(super::Proxy { socks: kind == "SOCKS", host: to, port })
+    }
 }
 
 fn dial(host: &str, port: u16, wait: Duration, stop: &AtomicBool) -> Result<TcpStream, String> {
@@ -133,14 +196,17 @@ impl Conn {
     fn open(host: &str, port: u16, tls: bool, p: Patience, stop: &AtomicBool) -> Result<Self, String> {
         let by = proxy(host, tls);
         let tcp = match &by {
-            Some((h, n)) => dial(h, *n, p.connect, stop)?,
+            Some(b) => dial(&b.host, b.port, p.connect, stop)?,
             None => dial(host, port, p.connect, stop)?,
         };
         let mut c = Conn { tcp, tls: None, to: (host.into(), port, tls), buf: Vec::new(), at: 0, ended: false, used: Instant::now() };
+        if by.as_ref().is_some_and(|b| b.socks) {
+            c.socks(host, port, p, stop)?;
+        }
         if !tls {
             return Ok(c);
         }
-        if by.is_some() {
+        if by.is_some_and(|b| !b.socks) {
             c.send(format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n").as_bytes(), p, stop)?;
             let end = c.head(p, stop)?;
             let ok = c.buf[c.at..end].split(|b| *b == b' ').nth(1).is_some_and(|s| s.starts_with(b"2"));
@@ -156,6 +222,42 @@ impl Conn {
         // Done here, so that a bad certificate shows before anything is asked.
         c.settle(p, stop)?;
         Ok(c)
+    }
+
+    /// Asks a SOCKS proxy to go on to the site, which it also looks up: no names are asked here.
+    fn socks(&mut self, host: &str, port: u16, p: Patience, stop: &AtomicBool) -> Result<(), String> {
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        let mut ask = vec![5, 1, 0, 3, u8::try_from(bare.len()).map_err(|_| NOBODY)?];
+        ask.extend_from_slice(bare.as_bytes());
+        ask.extend_from_slice(&port.to_be_bytes());
+        let need = |me: &mut Self, n: usize| {
+            while me.buf.len() - me.at < n {
+                if me.ended {
+                    return Err(BROKEN.to_string());
+                }
+                me.wait(p, stop)?;
+            }
+            Ok(me.buf[me.at..me.at + n].to_vec())
+        };
+        self.send(&[5, 1, 0], p, stop)?;
+        if need(self, 2)? != [5, 0] {
+            return Err(AWAY.into());
+        }
+        self.at += 2;
+        self.send(&ask, p, stop)?;
+        let r = need(self, 5)?;
+        if r[1] != 0 {
+            return Err(AWAY.into());
+        }
+        let n = match r[3] {
+            1 => 10,
+            4 => 22,
+            3 => 7 + r[4] as usize,
+            _ => return Err(AWAY.into()),
+        };
+        need(self, n)?;
+        self.at += n;
+        Ok(())
     }
 
     /// Sends what is waiting to be sent, and finishes the greeting of an encrypted connection.
@@ -395,7 +497,7 @@ fn read_head(b: &[u8]) -> Result<Said, String> {
 fn ask(host: &str, port: u16, path: &str, tls: bool, lines: &str, p: Patience, stop: &AtomicBool) -> Result<(Conn, Said), String> {
     let own = if port == if tls { 443 } else { 80 } { host.to_string() } else { format!("{host}:{port}") };
     // Without encryption a proxy wants the whole address.
-    let to = if !tls && proxy(host, tls).is_some() { format!("http://{own}{path}") } else { path.to_string() };
+    let to = if !tls && proxy(host, tls).is_some_and(|b| !b.socks) { format!("http://{own}{path}") } else { path.to_string() };
     let text = format!("GET {to} HTTP/1.1\r\nHost: {own}\r\nConnection: keep-alive\r\nUser-Agent: {AGENT}\r\n{lines}\r\n");
     loop {
         let old = {
@@ -573,6 +675,39 @@ mod tests {
         assert!(asked.iter().all(|a| !a.contains("Cookie") && a.contains("User-Agent: Mozilla")));
         assert!(asked[2].starts_with("GET /two?x HTTP/1.1\r\n") && asked[2].contains("Referer: http://p.com/\r\n"));
         assert!(!asked[0].contains("Referer"));
+    }
+
+    #[test]
+    fn a_proxy_is_asked_for_the_site() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut b = [0; 4096];
+            c.read_exact(&mut b[..3]).unwrap();
+            assert_eq!(b[..3], [5, 1, 0]);
+            c.write_all(&[5, 0]).unwrap();
+            c.read_exact(&mut b[..16]).unwrap();
+            assert_eq!(&b[..16], b"\x05\x01\x00\x03\x09site.test\x00\x50");
+            c.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+            let n = c.read(&mut b).unwrap();
+            assert!(b[..n].starts_with(b"GET /a HTTP/1.1\r\nHost: site.test\r\n"));
+            c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\ns").unwrap();
+            let (mut c, _) = l.accept().unwrap();
+            let n = c.read(&mut b).unwrap();
+            assert!(b[..n].starts_with(b"GET http://site.test/b HTTP/1.1\r\nHost: site.test\r\n"));
+            c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nh").unwrap();
+        });
+        let stop = AtomicBool::new(false);
+        std::env::set_var("all_proxy", format!("socks5h://127.0.0.1:{port}"));
+        assert_eq!(get("http://site.test/a", What::Page, "", &stop).unwrap().1, b"s");
+        std::env::set_var("all_proxy", format!("http://127.0.0.1:{port}"));
+        assert_eq!(get("http://site.test/b", What::Page, "", &stop).unwrap().1, b"h");
+        std::env::set_var("all_proxy", "odd://127.0.0.1:1");
+        assert!(get("http://site.test/c", What::Page, "", &stop).is_err());
+        std::env::remove_var("all_proxy");
+        t.join().unwrap();
+        assert!(excepted("a.b.com", ".b.com") && excepted("b.com", "*.b.com") && excepted("x", "*") && !excepted("ab.com", "b.com") && !excepted("b.com", ""));
     }
 
     #[test]
