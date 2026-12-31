@@ -40,14 +40,10 @@ pub fn plain(u: &str) -> String {
 /// The site and its port. One that no browser would take becomes `invalid`, a name that never leads
 /// anywhere, so that nothing else in the address can be taken for the site.
 fn host_of(auth: &str) -> String {
-    use windows::core::HSTRING;
-    use windows::Win32::Globalization::{IdnToAscii, IDN_USE_STD3_ASCII_RULES};
     let (name, port) = auth.rsplit_once(':').filter(|p| p.1.bytes().all(|b| b.is_ascii_digit())).unwrap_or((auth, ""));
     let mut name = name.to_ascii_lowercase();
     if !name.is_ascii() {
-        let mut b = [0u16; 256];
-        let n = unsafe { IdnToAscii(IDN_USE_STD3_ASCII_RULES, &HSTRING::from(&name), Some(&mut b)) };
-        name = String::from_utf16_lossy(&b[..n.max(0) as usize]).trim_end_matches('\0').to_ascii_lowercase();
+        name = ascii(&name);
     }
     let six = name.strip_prefix('[').and_then(|n| n.strip_suffix(']')).is_some_and(|n| n.parse::<std::net::Ipv6Addr>().is_ok());
     let good = six || !name.is_empty() && name.bytes().all(|b| b.is_ascii_graphic() && !b"\"#%/:<>?@[\\]^`{|}".contains(&b));
@@ -56,6 +52,22 @@ fn host_of(auth: &str) -> String {
     }
     if port.is_empty() { name } else { format!("{name}:{port}") }
 }
+
+/// A name in letters of other alphabets as the network knows it. Empty when it cannot be one.
+#[cfg(windows)]
+fn ascii(name: &str) -> String {
+    use windows::core::HSTRING;
+    use windows::Win32::Globalization::{IdnToAscii, IDN_USE_STD3_ASCII_RULES};
+    let mut b = [0u16; 256];
+    let n = unsafe { IdnToAscii(IDN_USE_STD3_ASCII_RULES, &HSTRING::from(name), Some(&mut b)) };
+    String::from_utf16_lossy(&b[..n.max(0) as usize]).trim_end_matches('\0').to_ascii_lowercase()
+}
+
+#[cfg(unix)]
+fn ascii(name: &str) -> String {
+    idna::domain_to_ascii_strict(name).unwrap_or_default()
+}
+
 pub fn join(base: &str, link: &str) -> String {
     plain(&joined(base, link))
 }
