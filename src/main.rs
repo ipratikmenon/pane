@@ -13,6 +13,7 @@ mod reading;
 mod scripts;
 mod shields;
 mod store;
+mod tabs;
 mod ui;
 mod vault;
 

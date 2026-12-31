@@ -40,6 +40,8 @@ pub enum Cmd {
     Translate,
     /// The menu, for those without a mouse.
     Menu,
+    /// The tab menu: search, closed tabs, workspaces.
+    Tabs,
 }
 
 pub fn command(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd> {
@@ -63,6 +65,7 @@ pub fn command(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd> {
         (false, false, false, 0x7a) => Expand,               // F11
         (false, false, false, 0x79) | (false, false, true, 0x45) => Menu, // F10, Alt E
         (true, true, false, 0x45) => VerticalTabs,           // Shift E
+        (true, true, false, 0x41) => Tabs,                   // Shift A
         (false, false, false, 0x78) | (false, true, true, 0x52) => Reader, // F9, Alt Shift R
         (true, false, false, 0x55) => Source,                // U
         (false, false, false, 0x77) => Full,                 // F8

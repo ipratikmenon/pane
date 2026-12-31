@@ -1,0 +1,49 @@
+name: desktop
+on:
+  pull_request:
+  push:
+    branches: [main, "ports/**"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux }
+          - { os: macos-latest, name: mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      # Only for the branches where the ports are made: see the last step.
+      contents: write
+    env:
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            press/target
+            desktop/target
+          key: ${{ matrix.name }}-${{ hashFiles('press/Cargo.toml', 'desktop/Cargo.toml', 'press/Cargo.lock', 'desktop/Cargo.lock') }}
+          restore-keys: ${{ matrix.name }}-
+      # Builds, tests, opens the window, takes pictures of it into $OUT, and leaves the program in $OUT/dist.
+      - run: |
+          mkdir -p "$OUT/dist"
+          set -o pipefail
+          bash desktop/ci/${{ matrix.name }}.sh 2>&1 | tee "$OUT/log.txt"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pane-${{ matrix.name }}
+          path: out
+      # What happened, where it can be read without signing in. The branch holds only the last run.
+      - if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/ports/') }}
+        run: |
+          cd "$OUT" && rm -rf dist && echo "${{ github.sha }} ${{ job.status }}" > result.txt
+          git init -q -b log . && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "${{ github.sha }} ${{ job.status }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "log:refs/heads/ci-log/${GITHUB_REF_NAME#ports/}-${{ matrix.name }}"

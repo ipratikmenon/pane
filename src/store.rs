@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::de::DeserializeOwned;
+
+use crate::tabs::{Closed, Workspace};
 use serde::{Deserialize, Serialize};
 
 const HISTORY_MAX: usize = 5000;
@@ -86,6 +88,8 @@ pub struct Session {
     pub search: String,
     /// The reading engine is switched off.
     pub no_reading: bool,
+    /// Name of the open workspace. Empty for the first.
+    pub workspace: String,
 }
 
 /// Where a tab goes when its group changes, so every group stays in one piece. `rest` holds the
@@ -107,6 +111,10 @@ pub struct Store {
     pub sites: BTreeMap<String, Site>,
     /// What the reading engine handed over, by address without `#` or by site.
     pub unfit: BTreeMap<String, Unfit>,
+    /// Tabs that were closed, oldest first.
+    pub closed: Vec<Closed>,
+    /// Those put away: the open one is the session.
+    pub workspaces: Vec<Workspace>,
     pub session: Session,
 }
 
@@ -117,6 +125,8 @@ impl Store {
             history: read(dir, "history"),
             sites: read(dir, "sites"),
             unfit: read(dir, "unfit"),
+            closed: read(dir, "closed"),
+            workspaces: read(dir, "workspaces"),
             session: read(dir, "session"),
             dir: Some(dir.into()),
         }
@@ -137,6 +147,8 @@ impl Store {
         write(dir, "history", &self.history)?;
         write(dir, "sites", &self.sites)?;
         write(dir, "unfit", &self.unfit)?;
+        write(dir, "closed", &self.closed)?;
+        write(dir, "workspaces", &self.workspaces)?;
         write(dir, "session", &self.session)
     }
 
