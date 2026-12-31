@@ -211,7 +211,7 @@ a.say("type %s/app" % WEB)
 a.say("key return")
 s = a.until(lambda s, t: t["title"] == "Made by script" and not t["loading"])
 check(s and not a.tab()["press"], "a page made by script is handed over to WebKit, which reports its title", a.tab())
-check(a.until(lambda s, t: "app" not in s["focus"].lower() and "View" in s["focus"], 3), "the page has the keys", a.state["focus"])
+check(a.until(lambda s, t: "View" in s["focus"] and "Text" not in s["focus"], 3), "the page has the keys", a.state["focus"])
 check(a.say("js navigator.globalPrivacyControl === true ? 'yes' : 'no'")["value"] == "yes", "sites are told not to sell data")
 ua = a.say("js navigator.userAgent")["value"]
 check("Safari/" in ua and "Version/" in ua, "it calls itself Safari", ua)

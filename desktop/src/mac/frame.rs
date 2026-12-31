@@ -464,8 +464,8 @@ impl Frame {
         self.setNeedsDisplay(true);
     }
 
-    /// Puts the window's own buttons in the middle of the tab row. Gives where they end.
-    fn lights(&self, a: &App) -> f64 {
+    /// Puts the window's own buttons in the middle of the tab row, where AppKit does not leave them. Gives where they end.
+    pub fn lights(&self, a: &App) -> f64 {
         let w = &a.window;
         if w.styleMask().contains(NSWindowStyleMask::FullScreen) {
             return 8.0;
@@ -477,13 +477,18 @@ impl Frame {
         let mut r = bar.frame();
         r.size.height = TABS_H;
         r.origin.y = w.frame().size.height - TABS_H;
-        bar.setFrame(r);
+        if bar.frame() != r {
+            bar.setFrame(r);
+        }
         let mut end = 78.0;
         let step = if buttons.len() > 1 { buttons[1].frame().origin.x - buttons[0].frame().origin.x } else { 20.0 };
         for (i, b) in buttons.iter().enumerate() {
             let f = b.frame();
             let x = 13.0 + step * i as f64;
-            b.setFrameOrigin(NSPoint::new(x, ((TABS_H - f.size.height) / 2.0).round()));
+            let to = NSPoint::new(x, ((TABS_H - f.size.height) / 2.0).round());
+            if f.origin != to {
+                b.setFrameOrigin(to);
+            }
             end = x + f.size.width + 12.0;
         }
         end

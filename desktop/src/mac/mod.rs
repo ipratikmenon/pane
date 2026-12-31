@@ -293,6 +293,13 @@ define_class!(
             arrange();
         }
 
+        #[unsafe(method(windowDidUpdate:))]
+        fn updated(&self, _: &NSNotification) {
+            if let Some(a) = app() {
+                a.frame.lights(&a);
+            }
+        }
+
         #[unsafe(method(windowDidEnterFullScreen:))]
         fn full(&self, _: &NSNotification) {
             arrange();
@@ -544,6 +551,11 @@ impl App {
                     } else {
                         self.end_web(tab);
                         self.load_press(tab, &url);
+                    }
+                    // One engine takes over from the other, and the keys too.
+                    let lost = self.window.firstResponder().is_none_or(|r| std::ptr::eq(Retained::as_ptr(&r).cast::<()>(), Retained::as_ptr(&self.window).cast()));
+                    if lost && tab == self.active() {
+                        self.focus_page();
                     }
                 }
                 Do::Show(id) => self.show(id),
