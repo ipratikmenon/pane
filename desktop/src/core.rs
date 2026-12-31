@@ -165,6 +165,23 @@ impl Core {
         &self.tabs[self.active]
     }
 
+    /// Whether the Back button leads anywhere, in this engine or the other.
+    pub fn can_back(&self) -> bool {
+        self.tab().live && self.tab().back || !self.tab().past.is_empty()
+    }
+
+    /// The number of the next tab that is made, for a window that has to make its view first.
+    pub fn next_id(&self) -> TabId {
+        self.next
+    }
+
+    /// The window has let go of a page that was out of sight for long, also in a workspace that is put away.
+    pub fn unload(&mut self, id: TabId) {
+        if let Some(t) = self.find(id) {
+            (t.live, t.loading, t.back, t.forward) = (false, false, false, false);
+        }
+    }
+
     fn index(&self, id: TabId) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
@@ -602,8 +619,9 @@ mod tests {
         c.start(None);
         c.typed("https://a.com/");
         c.typed("https://www.youtube.com/");
+        assert!(c.can_back());
         assert_eq!(loads(&c.run(Cmd::Back)), [(Kind::Press, "https://a.com/")]);
-        assert!(loads(&c.run(Cmd::Back)).is_empty());
+        assert!(!c.can_back() && loads(&c.run(Cmd::Back)).is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -632,6 +650,22 @@ mod tests {
         assert!(c.pick(Pick::DropSpace(0)) == [Do::Changed] && c.spaces.len() == 1);
         c.pick(Pick::DropSpace(0));
         assert!(c.spaces.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_page_let_go_of_comes_back() {
+        let (mut c, d) = core("unload");
+        c.start(None);
+        c.typed("https://a.com/");
+        let id = c.next_id();
+        c.new_tab();
+        assert_eq!(c.tab().id, id);
+        let first = c.tabs[0].id;
+        assert!(loads(&c.select(0)).is_empty(), "it is still there");
+        c.select(1);
+        c.unload(first);
+        assert_eq!(loads(&c.select(0)), [(Kind::Press, "https://a.com/")]);
         let _ = std::fs::remove_dir_all(d);
     }
 
