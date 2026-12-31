@@ -39,6 +39,9 @@ rustls-platform-verifier = "0.7"
 skrifa = "0.50"
 zeno = "0.3"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [

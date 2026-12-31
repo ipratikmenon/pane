@@ -68,7 +68,7 @@ impl Mapped {
             return None;
         }
         let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
-        (ptr != libc::MAP_FAILED).then_some(Self { ptr, len })
+        (ptr != libc::MAP_FAILED).then(|| Self { ptr, len })
     }
 }
 

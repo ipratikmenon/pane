@@ -625,6 +625,7 @@ dependencies = [
 name = "pane-press"
 version = "0.1.0"
 dependencies = [
+ "core-foundation",
  "encoding_rs",
  "flate2",
  "httparse",

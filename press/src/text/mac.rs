@@ -20,7 +20,8 @@ unsafe impl Sync for Own {}
 
 impl Own {
     fn of(r: Ref) -> Option<Self> {
-        (!r.is_null()).then_some(Own(r))
+        // Not `then_some`: that would make one for nothing too, and letting nothing go ends the program.
+        (!r.is_null()).then(|| Own(r))
     }
 }
 
@@ -284,13 +285,13 @@ pub fn load(f: &Face, cps: &[u32]) -> Vec<G> {
 /// The font the system would use for a character that `like` cannot draw.
 pub fn other(c: char, like: FontId, bold: bool, italic: bool) -> Option<FontId> {
     let from = super::face(like);
-    // Signs that are both text and emoji are text here, unless there is no such font.
-    let ways: &[&str] = if c < '\u{1F000}' { &["\u{FE0E}", ""] } else { &[""] };
-    for (i, w) in ways.iter().enumerate() {
+    // Signs that are both text and emoji are text here, unless there is no such font. Hearts are red.
+    let ways: &[&str] = if c < '\u{1F000}' && c != '❤' { &["\u{FE0E}", ""] } else { &["\u{FE0F}", ""] };
+    for w in ways {
         let s = string(&format!("{c}{w}"))?;
         let f = unsafe { Own::of(CTFontCreateForString(from.face.font.0, s.0, Range { at: 0, len: c.len_utf16() as isize })) }?;
         let name = unsafe { Own::of(CTFontCopyPostScriptName(f.0)) }.map(|n| text(n.0)).unwrap_or_default();
-        if name.contains("LastResort") || name == "AppleColorEmoji" && i == 0 && ways.len() > 1 {
+        if name.contains("LastResort") || name == "AppleColorEmoji" && *w == "\u{FE0E}" {
             continue;
         }
         let traits = unsafe { CTFontGetSymbolicTraits(f.0) };
