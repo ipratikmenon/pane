@@ -17,7 +17,6 @@ shot() {
   [ -s "$OUT/$name.png" ] || { echo "NO PICTURE: $name"; bad=1; }
 }
 shot newspaper https://en.wikipedia.org/wiki/Newspaper
-press/target/release/examples/sheets https://en.wikipedia.org/wiki/Newspaper
 shot newspaper2x --scale 2 --size 1600x1200 https://en.wikipedia.org/wiki/Newspaper
 shot book https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
 shot book-dark --dark --tall 1800 https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
@@ -44,7 +43,7 @@ shot type2x --force --scale 2 --tall 1520 --size 1800x1520 /tmp/type.html
 if [ "$(uname)" = Linux ]; then
   # A system whose emoji are drawings, not pictures.
   mkdir -p /tmp/colr && curl -fsSL -o /tmp/colr/emoji.ttf https://github.com/google/fonts/raw/main/ofl/notocoloremoji/NotoColorEmoji-Regular.ttf || echo "no font to test"
-  echo '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>/tmp/colr</dir><dir>/usr/share/fonts/truetype/dejavu</dir><cachedir>/tmp/colr/cache</cachedir></fontconfig>' > /tmp/colr/fonts.conf
+  echo '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include>/etc/fonts/conf.d</include><dir>/tmp/colr</dir><dir>/usr/share/fonts/truetype/dejavu</dir><cachedir>/tmp/colr/cache</cachedir></fontconfig>' > /tmp/colr/fonts.conf
   FONTCONFIG_FILE=/tmp/colr/fonts.conf shot colr --force --scale 2 --tall 1520 --size 1800x1520 /tmp/type.html
 fi
 echo "== certificates"
