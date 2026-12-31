@@ -115,6 +115,7 @@ extern "C" {
     fn CGColorSpaceCreateDeviceRGB() -> Ref;
     fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bits: usize, row: usize, space: Ref, info: u32) -> *mut c_void;
     fn CGContextRelease(c: *mut c_void);
+    fn CGContextScaleCTM(c: *mut c_void, x: f64, y: f64);
     fn CGContextSetAllowsFontSmoothing(c: *mut c_void, on: u8);
     fn CGContextSetShouldSmoothFonts(c: *mut c_void, on: u8);
     fn CGContextSetAllowsFontSubpixelPositioning(c: *mut c_void, on: u8);
@@ -322,7 +323,8 @@ fn place(f: &Face, gid: u16, size: f32, sub: f32, room: f64) -> Option<(Own, R)>
     }
 }
 
-fn draw(font: &Own, gid: u16, sub: f32, r: R, bold: f64, data: *mut c_void, row: usize, space: Ref, info: u32) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn draw(font: &Own, k: f64, gid: u16, sub: f32, r: R, bold: f64, data: *mut c_void, row: usize, space: Ref, info: u32) -> bool {
     unsafe {
         let c = CGBitmapContextCreate(data, (r.2 - r.0) as usize, (r.3 - r.1) as usize, 8, row, space, info);
         if c.is_null() {
@@ -340,7 +342,8 @@ fn draw(font: &Own, gid: u16, sub: f32, r: R, bold: f64, data: *mut c_void, row:
             CGContextSetLineWidth(c, bold);
         }
         // Up is up here, and the first row in memory is the top one.
-        CTFontDrawGlyphs(font.0, &gid, &Pair { x: sub as f64 - r.0 as f64, y: r.3 as f64 }, 1, c);
+        CGContextScaleCTM(c, k, k);
+        CTFontDrawGlyphs(font.0, &gid, &Pair { x: (sub as f64 - r.0 as f64) / k, y: r.3 as f64 / k }, 1, c);
         CGContextRelease(c);
         true
     }
@@ -353,15 +356,21 @@ pub fn ink(f: &Face, gid: u16, size: f32, sub: f32, _lcd: bool) -> Option<(R, Ve
     let (w, h) = ((r.2 - r.0) as usize, (r.3 - r.1) as usize);
     let mut a = vec![0u8; w * h];
     // 7: alpha only.
-    draw(&font, gid, sub, r, bold, a.as_mut_ptr().cast(), w, null(), 7).then(|| (r, a.iter().flat_map(|p| [*p; 3]).collect()))
+    draw(&font, 1.0, gid, sub, r, bold, a.as_mut_ptr().cast(), w, null(), 7).then(|| (r, a.iter().flat_map(|p| [*p; 3]).collect()))
 }
 
 /// A glyph that has its own colours (emoji), as 0xAARRGGBB with the colour multiplied by alpha.
 pub fn picture(f: &Face, gid: u16, size: f32) -> Option<(R, Vec<u32>)> {
-    let (font, r) = place(f, gid, size, 0.0, 1.0)?;
+    // The emoji font makes small ones wider than their size says, and they were measured in a large
+    // one: drawn large and shrunk they fit in their places.
+    let large = size.max(64.0);
+    let k = (size / large) as f64;
+    let (font, r) = place(f, gid, large, 0.0, 1.0)?;
+    let less = |v: i32| v as f64 * k;
+    let r: R = (less(r.0).floor() as i32, less(r.1).floor() as i32, less(r.2).ceil() as i32, less(r.3).ceil() as i32);
     let (w, h) = ((r.2 - r.0) as usize, (r.3 - r.1) as usize);
     let mut px = vec![0u32; w * h];
     let space = Own::of(unsafe { CGColorSpaceCreateDeviceRGB() })?;
     // Alpha first and multiplied in (2), as numbers of 32 bits in the order of the processor (2 << 12).
-    draw(&font, gid, 0.0, r, 0.0, px.as_mut_ptr().cast(), w * 4, space.0, 2 | 2 << 12).then_some((r, px))
+    draw(&font, k, gid, 0.0, r, 0.0, px.as_mut_ptr().cast(), w * 4, space.0, 2 | 2 << 12).then_some((r, px))
 }
