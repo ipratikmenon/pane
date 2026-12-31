@@ -1,18 +1,19 @@
 """Runs the real window through its test door against a small web server: test.py TEST.app RELEASE.app
 Each check prints a line; pictures go to $OUT."""
-import http.server, json, os, pathlib, queue, re, shutil, subprocess, sys, tempfile, threading, time
+import http.server, json, os, pathlib, queue, re, stat, subprocess, sys, tempfile, threading, time
 
 TEST, RELEASE = (pathlib.Path(p) for p in sys.argv[1:3])
 OUT = pathlib.Path(os.environ.get("OUT", "/tmp/pane-out"))
 HOME = pathlib.Path.home()
 CANARY = "zebra%dquartz" % os.getpid()
 bad = 0
+BEGAN = time.time()
 
 
 def check(ok, what, more=""):
     global bad
     bad += not ok
-    print("%s %s%s" % ("ok " if ok else "BAD", what, "" if ok and not more else "  [%s]" % (more,)), flush=True)
+    print("%s %4d %s%s" % ("ok " if ok else "BAD", time.time() - BEGAN, what, "" if ok and not more else "  [%s]" % (more,)), flush=True)
     return ok
 
 
@@ -162,12 +163,15 @@ def webkit():
 
 
 def holds(root, what):
-    """Files under `root` with these words in them or in their name."""
+    """Files under `root`, written since the test began, with these words in them or in their name."""
     found = []
     for d, _, files in os.walk(root):
         for f in files:
             p = os.path.join(d, f)
             try:
+                s = os.lstat(p)
+                if not stat.S_ISREG(s.st_mode) or s.st_mtime < BEGAN - 5:
+                    continue
                 b = open(p, "rb").read()
             except OSError:
                 continue
@@ -176,6 +180,14 @@ def holds(root, what):
     return found
 
 
+def late():
+    print("BAD the test takes too long", flush=True)
+    os._exit(1)
+
+
+clock = threading.Timer(840, late)
+clock.daemon = True
+clock.start()
 tmp = pathlib.Path(tempfile.mkdtemp())
 data = tmp / "data"
 before = webkit()
