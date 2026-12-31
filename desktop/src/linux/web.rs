@@ -171,7 +171,7 @@ impl Web {
         let id = self.id;
         let ask = format!("JSON.stringify({})", shields::COLLECT);
         self.view.evaluate_javascript(&ask, Some(OWN), None, None::<&gio::Cancellable>, move |r| {
-            let Some((classes, ids)) = r.ok().and_then(|v| serde_json::from_str(&v.to_str()).ok()) else { return };
+            let Some((classes, ids)): Option<(Vec<String>, Vec<String>)> = r.ok().and_then(|v| serde_json::from_str(&v.to_str()).ok()) else { return };
             with(|a| {
                 let Some(w) = a.web(id) else { return };
                 let url = w.view.uri().unwrap_or_default();
