@@ -17,6 +17,9 @@ button.icon:disabled { color: $dim; background: none; }
 button.icon.lit { color: $accent; }
 button.icon:focus-visible, button.tab:focus-visible, button.line:focus-visible, button.wide:focus-visible, button.chip:focus-visible { outline: 2px solid $accent; }
 
+/* The keyboard is in its menu. */
+button.icon.open, button.icon.open:focus-visible { background: $hover; outline: none; }
+
 button.tab { border-radius: 8px; padding: 0 10px; color: $muted; border: 1px solid transparent; min-height: 26px; }
 button.tab:hover { background: $hover; }
 button.tab.active { background: $tab; border-color: $tabline; color: $text; }
@@ -84,6 +87,10 @@ popover.menu separator { background: $line; margin: 6px 4px; }
 popover.menu check:checked, popover.menu radio:checked { color: $accent; }
 
 window.ask { background: $tab; color: $text; font-size: 13px; }
+.question { font-size: 15px; font-weight: bold; }
+window.ask button { min-height: 32px; padding: 0 16px; border: none; box-shadow: none; border-radius: 7px; background: $field; color: $text; outline-offset: 2px; }
+window.ask button:hover { background: $hover; }
+window.ask button:focus-visible { outline: 2px solid $accent; }
 window.ask entry { background: $field; color: $text; border: none; box-shadow: none; border-radius: 7px; min-height: 32px; outline: 1px solid $accent; outline-offset: -1px; }
 window.ask button.suggested-action { background: $accent; color: #ffffff; border: none; box-shadow: none; }
 

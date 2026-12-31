@@ -262,7 +262,7 @@ impl Frame {
         if let Some(d) = gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&d, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
-        let window = gtk::ApplicationWindow::builder().application(app).title("Pane").default_width(1180).default_height(800).css_classes(["pane"]).show_menubar(false).build();
+        let window = gtk::ApplicationWindow::builder().application(app).title("Pane").default_width(1180).default_height(800).css_classes(["pane"]).show_menubar(false).handle_menubar_accel(false).build();
         let row = || gtk::Box::new(gtk::Orientation::Horizontal, 4);
         let press = |b: &gtk::Button, c: Cmd| b.connect_clicked(move |_| with(|a| a.run(c)));
 
@@ -697,6 +697,13 @@ impl Frame {
                 a.ui.toast.set_visible(false);
             }
         }));
+    }
+
+    /// About the size of a page that is not placed yet.
+    pub fn room(&self) -> (i32, i32) {
+        let (w, h) = (self.pages.width(), self.pages.height());
+        let (dw, dh) = self.window.default_size();
+        if w > 1 && h > 1 { (w - 14, h) } else { (dw - 14, dh - 82) }
     }
 
     /// Full screen: GTK takes the title bar away by itself.

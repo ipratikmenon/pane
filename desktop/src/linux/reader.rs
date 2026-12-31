@@ -239,6 +239,9 @@ impl Reader {
     }
 
     fn fit(&self) {
+        if self.area.width() < 2 {
+            return;
+        }
         let k = self.scale();
         let px = |v: i32| (f64::from(v.max(1)) * k).round() as usize;
         self.s.borrow_mut().v.resize(px(self.area.width()), px(self.area.height()), k as f32);
@@ -372,6 +375,12 @@ impl Reader {
             return a.tell(|c| c.on_hand_over(id, &url, "it is not a web page", false));
         }
         self.moving.set(false);
+        if self.area.width() == 0 {
+            // GTK has not placed it yet. A page laid out for no width at all looks broken to the engine.
+            let (w, h) = a.ui.room();
+            let k = self.scale();
+            self.s.borrow_mut().v.resize((f64::from(w) * k) as usize, (f64::from(h) * k) as usize, k as f32);
+        }
         self.s.borrow_mut().v.go(&url);
         self.state(a);
     }

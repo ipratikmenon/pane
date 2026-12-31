@@ -49,7 +49,15 @@ impl TabMenu {
         all.set_size_request(348, -1);
         let pop = gtk::Popover::builder().child(&all).has_arrow(false).halign(gtk::Align::Start).position(gtk::PositionType::Bottom).css_classes(["pop"]).build();
         pop.update_property(&[gtk::accessible::Property::Label("Tab menu")]);
-        pop.connect_closed(|_| with(|a| a.changed()));
+        pop.connect_closed(|p| with(|a| {
+            if let Some(b) = p.parent() {
+                b.remove_css_class("open");
+            }
+            a.changed();
+            if !a.ui.editing.get() {
+                a.focus_page();
+            }
+        }));
         text.connect_changed(|t| {
             let q = t.text().to_string();
             with(|a| {
@@ -88,6 +96,7 @@ impl TabMenu {
             self.pop.unparent();
         }
         self.pop.set_parent(&b);
+        b.add_css_class("open");
         // Everything but the list keeps its height; the list may go down to the end of the window and a bit more.
         self.scroll.set_max_content_height((a.ui.window.height() - 260).clamp(180, 640));
         self.pop.popup();
@@ -452,6 +461,7 @@ fn popup(m: &gio::Menu, on: &impl IsA<gtk::Widget>, at: Option<(f64, f64)>) {
     let p = gtk::PopoverMenu::from_model_full(m, gtk::PopoverMenuFlags::NESTED);
     p.set_has_arrow(false);
     p.set_parent(on);
+    on.add_css_class("open");
     match at {
         Some((x, y)) => {
             p.set_halign(gtk::Align::Start);
@@ -461,6 +471,9 @@ fn popup(m: &gio::Menu, on: &impl IsA<gtk::Widget>, at: Option<(f64, f64)>) {
     }
     p.connect_closed(|p| {
         let p = p.clone();
+        if let Some(b) = p.parent() {
+            b.remove_css_class("open");
+        }
         // The line that was pressed runs after this.
         glib::idle_add_local_once(move || p.unparent());
     });
@@ -484,9 +497,8 @@ pub fn page_menu(on: &gtk::DrawingArea, x: f64, y: f64, link: Option<String>, ch
     }
     if link.is_none() && chosen.is_none() {
         section(&m, &[item("Back", "back", "<Alt>Left"), item("Forward", "forward", "<Alt>Right"), item("Reload", "reload", "<Ctrl>r")]);
-        section(&m, &[item_for("Copy address", "copy", url)]);
     }
-    section(&m, &[item("Open this site with WebKit", "full", "F8")]);
+    section(&m, &[item_for("Copy address of this page", "copy", url), item("Open this site with WebKit", "full", "F8")]);
     with(|a| {
         for (n, yes) in [("full", true), ("reload", true)] {
             if let Some(x) = a.ui.window.lookup_action(n).and_downcast::<gio::SimpleAction>() {
@@ -528,36 +540,72 @@ pub fn tab_menu(on: &gtk::Widget, x: f64, y: f64, id: TabId) {
 
 /// Asks for the name of a workspace.
 pub fn ask_name(a: &App, now: &str) {
-    let w = gtk::Window::builder().title("Name this workspace").transient_for(&a.ui.window).modal(true).resizable(false).css_classes(["ask"]).build();
     let e = gtk::Entry::builder().text(now).width_chars(30).activates_default(true).build();
     e.update_property(&[gtk::accessible::Property::Label("Name of the workspace")]);
-    let ok = gtk::Button::builder().label("Save").css_classes(["suggested-action"]).build();
-    let no = gtk::Button::with_label("Cancel");
-    let row = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
-    row.append(&no);
-    row.append(&ok);
-    let all = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(14).margin_top(18).margin_bottom(18).margin_start(18).margin_end(18).build();
-    let head = gtk::Label::builder().label("What is this workspace for?").xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
-    all.append(&head);
-    all.append(&e);
-    all.append(&row);
-    w.set_child(Some(&all));
-    w.set_default_widget(Some(&ok));
-    let w = Rc::new(w);
-    let (w1, w2) = (w.clone(), w.clone());
-    ok.connect_clicked(move |_| {
-        let t = e.text();
-        w1.close();
-        with(|a| a.tell(|c| c.name_space(&t)));
+    let field = e.clone();
+    question(a, "What is this workspace for?", "", Some(&field), "Cancel", "Save", move |a, yes| {
+        if yes == Some(true) {
+            a.tell(|c| c.name_space(&e.text()));
+        }
     });
-    no.connect_clicked(move |_| w2.close());
-    let k = gtk::EventControllerKey::new();
-    let w3 = Rc::downgrade(&w);
-    k.connect_key_pressed(move |_, k, _, _| {
-        if k == gdk::Key::Escape {
-            if let Some(w) = w3.upgrade() {
+}
+
+/// A small window with a question. The answer is nothing when it is closed.
+pub fn question(a: &App, what: &str, more: &str, field: Option<&gtk::Entry>, no: &str, yes: &str, then: impl FnOnce(&App, Option<bool>) + 'static) {
+    let w = gtk::Window::builder().title(what).transient_for(&a.ui.window).modal(true).resizable(false).css_classes(["ask"]).accessible_role(gtk::AccessibleRole::AlertDialog).build();
+    // No bar with a title: the question says it all.
+    w.set_titlebar(Some(&gtk::Box::builder().visible(false).build()));
+    let all = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).width_request(340).margin_top(20).margin_bottom(16).margin_start(20).margin_end(20).build();
+    let text = |t: &str, class: &str| gtk::Label::builder().label(t).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).max_width_chars(48).css_classes([class]).build();
+    all.append(&text(what, "question"));
+    if !more.is_empty() {
+        all.append(&text(more, "muted"));
+    }
+    if let Some(f) = field {
+        all.append(f);
+    }
+    let row = gtk::Box::builder().spacing(8).halign(gtk::Align::End).margin_top(6).build();
+    let then = Rc::new(RefCell::new(Some(then)));
+    let answer = move |v: Option<bool>| {
+        // Taken out first: closing the window comes here once more.
+        let t = then.borrow_mut().take();
+        if let Some(t) = t {
+            with(|a| t(a, v));
+        }
+    };
+    for (t, v) in [(no, false), (yes, true)] {
+        let b = gtk::Button::with_label(t);
+        // What is typed is confirmed with Enter; what a page asks for is not.
+        let main = v == field.is_some();
+        if v {
+            b.add_css_class("suggested-action");
+        }
+        let (w1, answer) = (w.downgrade(), answer.clone());
+        b.connect_clicked(move |_| {
+            answer(Some(v));
+            if let Some(w) = w1.upgrade() {
                 w.close();
             }
+        });
+        row.append(&b);
+        if main {
+            w.set_default_widget(Some(&b));
+            if field.is_none() {
+                gtk::prelude::GtkWindowExt::set_focus(&w, Some(&b));
+            }
+        }
+    }
+    all.append(&row);
+    w.set_child(Some(&all));
+    w.connect_close_request(move |_| {
+        answer(None);
+        glib::Propagation::Proceed
+    });
+    let k = gtk::EventControllerKey::new();
+    let w1 = w.downgrade();
+    k.connect_key_pressed(move |_, k, _, _| {
+        if let (gdk::Key::Escape, Some(w)) = (k, w1.upgrade()) {
+            w.close();
         }
         glib::Propagation::Proceed
     });

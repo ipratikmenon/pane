@@ -1,5 +1,5 @@
 """Drives the real program on a screen of its own: python3 test.py PROGRAM. Needs Xvfb, openbox, xdotool."""
-import http.server, json, os, re, signal, stat, subprocess, sys, tempfile, threading, time, traceback, urllib.request
+import http.server, json, os, re, signal, stat, subprocess, sys, tempfile, threading, time, traceback
 from pathlib import Path
 
 PROGRAM, OUT = sys.argv[1], Path(os.environ["OUT"])
@@ -204,7 +204,7 @@ def usual():
     time.sleep(1)
     check("it is shown without WebKit", not webkit(p) and not webkit(p, "WebKitNetworkProcess"))
     shot("light-article")
-    memory(p, "short article")
+
     key("Page_Down", "Page_Down")
     shot("light-article-down")
     key("ctrl+f")
@@ -271,13 +271,16 @@ def usual():
     print("== menus", flush=True)
     key("F10")
     shot("light-menu")
-    print(sh("xwininfo", "-root", "-tree"), flush=True)
+
     key("Escape")
     click(1145, 65)
     shot("light-menu-clicked")
     key("Escape")
     click(400, 500, 3)
     shot("light-page-menu")
+    key("Escape")
+    click(200, 25, 3)
+    shot("light-tab-context")
     key("Escape")
 
     print("== what pages may do", flush=True)
@@ -314,7 +317,7 @@ def usual():
 
     print("== a page that crashes", flush=True)
     for x in webkit(p):
-        subprocess.run(["sudo", "kill", "-SEGV", str(x)])
+        subprocess.run(["sudo", "kill", "-KILL", str(x)])
     title("a crash is told in the title", r"^Crashed: press Reload - Pane$")
     key("F5")
     title("Reload brings the page back", r"^Mail - Pane$")
@@ -326,7 +329,9 @@ def usual():
     made = DATA / "filters/webkit.txt"
     check("rules for WebKit are made from the lists", bool(wait(made.exists, 420, 2)), made.read_text() if made.exists() else sorted(files(DATA / "filters")))
     # A class name that the list itself hides everywhere.
-    easy = urllib.request.urlopen("https://easylist.to/easylist/easylist.txt", timeout=60).read().decode()
+    lists = tempfile.mkdtemp(prefix="lists")
+    sh(PROGRAM, "--update-filters", lists)
+    easy = Path(lists, "list0.txt").read_text()
     PAGES["/ads"] = PAGES["/ads"].replace("ADCLASS", re.search(r"^##\.([A-Za-z][\w-]+)$", easy, re.M)[1])
     time.sleep(3)
     go(SITE + "/ads")
@@ -371,6 +376,10 @@ def private():
 
 def the_web():
     print("== real sites", flush=True)
+    p = start("--data", str(DATA), "about:blank")
+    time.sleep(3)
+    memory(p, "an empty tab")
+    end(p)
     p = start("https://en.wikipedia.org/wiki/Newspaper")
     title("Wikipedia opens", r"^Newspaper.* - Pane$", 60)
     time.sleep(4)
@@ -421,11 +430,13 @@ def dark():
     key("Escape", "ctrl+shift+e")
     shot("dark-vertical")
     key("ctrl+shift+e")
-    n = len(webkit(p))
+    n = asked.count("/app")
     key("ctrl+t")
-    check("a page that nobody looks at is let go of", bool(wait(lambda: len(webkit(p)) < n, 80, 2)), f"{n} pages, now {len(webkit(p))}")
+    time.sleep(70)
+    check("nothing is loaded without need", asked.count("/app") == n)
     key("ctrl+shift+Tab")
-    title("and comes back", r"^(Made by script|A quiet article) - Pane$")
+    title("a page that nobody looked at comes back", r"^Made by script - Pane$")
+    check("and had been let go of", asked.count("/app") == n + 1, (n, asked.count("/app")))
     end(p)
 
 

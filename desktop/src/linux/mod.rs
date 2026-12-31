@@ -626,11 +626,10 @@ impl App {
         if self.asking.replace(true) {
             return then(self, None);
         }
-        let d = gtk::AlertDialog::builder().message(what).detail(more).buttons([no, yes]).default_button(0).modal(true).build();
-        d.choose(Some(&self.ui.window), None::<&gio::Cancellable>, move |r| with(|a| {
+        menu::question(self, what, more, None, no, yes, move |a, yes| {
             a.asking.set(false);
-            then(a, r.ok().map(|n| n == 1));
-        }));
+            then(a, yes);
+        });
     }
 
     /// An address for another program, such as `mailto:`.
