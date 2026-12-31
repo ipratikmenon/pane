@@ -165,11 +165,6 @@ impl Core {
         &self.tabs[self.active]
     }
 
-    /// Whether the Back button leads anywhere, in this engine or the other.
-    pub fn can_back(&self) -> bool {
-        self.tab().live && self.tab().back || !self.tab().past.is_empty()
-    }
-
     /// The number of the next tab that is made, for a window that has to make its view first.
     pub fn next_id(&self) -> TabId {
         self.next
@@ -380,6 +375,17 @@ impl Core {
         self.load(i, url, Kind::Web)
     }
 
+    /// Whether the Back button has somewhere to go, in this engine or the other.
+    pub fn can_go_back(&self) -> bool {
+        self.tab().back || !self.tab().past.is_empty()
+    }
+
+    /// Forgets which pages the reading engine handed over: where the user has been, in a way.
+    pub fn forget_unfit(&mut self) {
+        self.heavy.clear();
+        self.strikes.clear();
+        self.store.unfit.clear();
+    }
     // ---- what the user does ----
 
     pub fn run(&mut self, c: Cmd) -> Vec<Do> {
@@ -610,6 +616,8 @@ mod tests {
         // What was handed over is known the next time.
         c.save();
         assert_eq!(Core::new(d.clone(), false).choose("https://example.com"), Kind::Web);
+        c.forget_unfit();
+        assert!(c.choose("https://example.com") == Kind::Press && c.store.unfit.is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -619,9 +627,10 @@ mod tests {
         c.start(None);
         c.typed("https://a.com/");
         c.typed("https://www.youtube.com/");
-        assert!(c.can_back());
+        assert!(c.can_go_back());
         assert_eq!(loads(&c.run(Cmd::Back)), [(Kind::Press, "https://a.com/")]);
-        assert!(!c.can_back() && loads(&c.run(Cmd::Back)).is_empty());
+        assert!(!c.can_go_back());
+        assert!(loads(&c.run(Cmd::Back)).is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 
