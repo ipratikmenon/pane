@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Pane
+GenericName=Web Browser
+Comment=A small, private web browser
+Exec=pane %u
+Icon=pane
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=pane.browser
+Actions=new-private-window;
+
+[Desktop Action new-private-window]
+Name=New private window
+Exec=pane --private

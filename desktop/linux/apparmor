@@ -1,0 +1,9 @@
+# Ubuntu 24.04 and later let only named programs make a sandbox of their own. WebKit shuts each page into one.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile pane /usr/bin/pane flags=(unconfined) {
+  userns,
+
+  include if exists <local/pane>
+}
