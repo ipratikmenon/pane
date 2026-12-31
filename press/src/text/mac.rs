@@ -289,7 +289,7 @@ pub fn other(c: char, like: FontId, bold: bool, italic: bool) -> Option<FontId> 
     let ways: &[&str] = if c < '\u{1F000}' && c != '❤' { &["\u{FE0E}", ""] } else { &["\u{FE0F}", ""] };
     for w in ways {
         let s = string(&format!("{c}{w}"))?;
-        let f = unsafe { Own::of(CTFontCreateForString(from.face.font.0, s.0, Range { at: 0, len: c.len_utf16() as isize })) }?;
+        let f = unsafe { Own::of(CTFontCreateForString(from.face.font.0, s.0, Range { at: 0, len: (c.len_utf16() + w.encode_utf16().count()) as isize })) }?;
         let name = unsafe { Own::of(CTFontCopyPostScriptName(f.0)) }.map(|n| text(n.0)).unwrap_or_default();
         if name.contains("LastResort") || name == "AppleColorEmoji" && *w == "\u{FE0E}" {
             continue;
