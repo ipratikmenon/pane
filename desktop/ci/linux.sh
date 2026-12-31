@@ -7,8 +7,9 @@ grep PRETTY /etc/os-release
 
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
-  xvfb xauth openbox xdotool imagemagick x11-utils python3 dbus desktop-file-utils dpkg-dev at-spi2-core adwaita-icon-theme \
-  fontconfig fonts-dejavu-core fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji >/dev/null
+  libfontconfig-dev libfreetype-dev libharfbuzz-dev libcurl4-openssl-dev libssl-dev \
+  xvfb xauth openbox picom xdotool imagemagick x11-utils python3 dbus desktop-file-utils dpkg-dev at-spi2-core adwaita-icon-theme \
+  fonts-dejavu-core fonts-liberation fonts-noto-core >/dev/null
 pkg-config --modversion gtk4 webkitgtk-6.0
 
 cargo test --manifest-path press/Cargo.toml

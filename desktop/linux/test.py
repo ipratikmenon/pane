@@ -1,5 +1,5 @@
 """Drives the real program on a screen of its own: python3 test.py PROGRAM. Needs Xvfb, openbox, xdotool."""
-import http.server, json, os, re, signal, stat, subprocess, sys, tempfile, threading, time, traceback
+import http.server, json, os, re, signal, stat, subprocess, sys, tempfile, threading, time, traceback, urllib.request
 from pathlib import Path
 
 PROGRAM, OUT = sys.argv[1], Path(os.environ["OUT"])
@@ -31,16 +31,17 @@ PAGES = {
     "/second": ARTICLE.replace("A quiet article", "The second page"),
     "/app": "<!doctype html><title>Empty</title><div id=root></div><script>setTimeout(()=>{document.title='Made by script';document.getElementById('root').innerHTML='<h1>Made by script</h1><button>Press</button>'},200)</script>",
     "/title": "<!doctype html><title>Before</title><canvas id=c></canvas><script>let n=0;const t=setInterval(()=>{document.title='Title from a script '+(++n);if(n==3)clearInterval(t)},200)</script>",
-    "/ads": """<!doctype html><title>ads</title><div id=root></div><div class=adsbygoogle style="height:90px;width:300px">AD</div><script>
+    "/ads": """<!doctype html><title>ads</title><div id=root></div><div class=ADCLASS style="height:90px;width:300px">AD</div><script>
       const r={gpc:navigator.globalPrivacyControl===true};let s=document.createElement('script');s.onload=()=>r.net='open';s.onerror=()=>r.net='blocked';s.src='https://securepubads.g.doubleclick.net/tag/js/gpt.js';document.head.append(s);
-      setTimeout(()=>{r.slot=document.querySelector('.adsbygoogle').offsetHeight?'shown':'hidden';document.title='ads '+r.net+' '+r.slot+' gpc '+r.gpc},5000)</script>""",
+      setTimeout(()=>{r.slot=document.querySelector('.ADCLASS').offsetHeight?'shown':'hidden';document.title='ads '+r.net+' '+r.slot+' gpc '+r.gpc},5000)</script>""",
     "/opener": "<!doctype html><title>Opener</title><style>button{position:fixed;inset:0;width:100%;height:100%}</style><button onclick=\"window.open('/popup','w','width=300,height=300')\">open</button><script>addEventListener('message',e=>document.title='Answered '+e.data)</script>",
     "/popup": "<!doctype html><title>Popup</title><script>setTimeout(()=>{opener.postMessage('yes','*');window.close()},1500)</script>",
     "/keep": f"<!doctype html><title>Keep</title><canvas></canvas><script>document.cookie='c={CANARY}; max-age=99999';localStorage.setItem('k','{CANARY}');indexedDB.open('{CANARY}');setTimeout(()=>document.title='Kept {CANARY}',800)</script>",
+    "/mail": "<!doctype html><title>Mail</title><canvas width=1 height=1></canvas><style>a{position:fixed;inset:0;background:#8fb8de}</style><a href='mailto:somebody@example.com'>all of it</a>",
     "/where": "<!doctype html><title>Where</title><canvas></canvas><script>navigator.geolocation.getCurrentPosition(()=>document.title='found',e=>document.title='no '+e.code)</script>",
     "/links": "<!doctype html><title>Links</title><canvas width=1 height=1></canvas><script>document.title='Links ready'</script><style>a{position:fixed;inset:0;background:#8fb8de}</style><a href='/title?utm_source=x&id=1'>all of it</a>",
 }
-asked = []
+asked, started = [], []
 
 
 class Web(http.server.BaseHTTPRequestHandler):
@@ -82,7 +83,8 @@ def sh(*a, ok=True):
 def start(*args, **env):
     log = open(OUT / "program.txt", "a")
     print("  start", *args, flush=True)
-    return subprocess.Popen([PROGRAM, *args], env={**ENV, **env}, stdout=log, stderr=log)
+    started.append(subprocess.Popen([PROGRAM, *args], env={**ENV, **env}, stdout=log, stderr=log))
+    return started[-1]
 
 
 def titles():
@@ -269,6 +271,10 @@ def usual():
     print("== menus", flush=True)
     key("F10")
     shot("light-menu")
+    print(sh("xwininfo", "-root", "-tree"), flush=True)
+    key("Escape")
+    click(1145, 65)
+    shot("light-menu-clicked")
     key("Escape")
     click(400, 500, 3)
     shot("light-page-menu")
@@ -290,7 +296,7 @@ def usual():
     title("a click follows the link", r"^Title from a script 3 - Pane$")
     check("tracking is taken off addresses", "/title?id=1" in asked and "/title?utm_source=x&id=1" not in asked, [a for a in asked if a.startswith("/title?")])
     go(SITE + "/file")
-    f = home / "Downloads/evil name.txt"
+    f = home / "Downloads/evil_name.txt"
     check("a download gets a harmless name", bool(wait(lambda: f.exists() and f.read_text() == "the file", 20)), sorted(str(x) for x in home.glob("**/*evil*")))
     shot("light-download")
     go(SITE + "/where")
@@ -298,17 +304,20 @@ def usual():
     shot("light-permission")
     key("Escape")
     title("a question that is closed means no", r"^no 1 - Pane$")
-    go("mailto:somebody@example.com")
+    go(SITE + "/mail")
+    title("a page with a link to write a letter", r"^Mail - Pane$")
+    click(500, 400)
     time.sleep(1.5)
     shot("light-outside")
     key("Escape")
+    title("which stays when nothing is opened", r"^Mail - Pane$")
 
     print("== a page that crashes", flush=True)
     for x in webkit(p):
         subprocess.run(["sudo", "kill", "-SEGV", str(x)])
     title("a crash is told in the title", r"^Crashed: press Reload - Pane$")
     key("F5")
-    title("Reload brings the page back", r"^(Where|no 1) - Pane$")
+    title("Reload brings the page back", r"^Mail - Pane$")
     shot("light-after-crash")
     key("Escape")
     check("the browser is still the same", p.poll() is None)
@@ -316,6 +325,9 @@ def usual():
     print("== the filter", flush=True)
     made = DATA / "filters/webkit.txt"
     check("rules for WebKit are made from the lists", bool(wait(made.exists, 420, 2)), made.read_text() if made.exists() else sorted(files(DATA / "filters")))
+    # A class name that the list itself hides everywhere.
+    easy = urllib.request.urlopen("https://easylist.to/easylist/easylist.txt", timeout=60).read().decode()
+    PAGES["/ads"] = PAGES["/ads"].replace("ADCLASS", re.search(r"^##\.([A-Za-z][\w-]+)$", easy, re.M)[1])
     time.sleep(3)
     go(SITE + "/ads")
     title("ads are blocked and their places hidden", r"^ads blocked hidden gpc true - Pane$", 40)
@@ -366,6 +378,12 @@ def the_web():
     shot("light-wikipedia")
     memory(p, "Wikipedia, Newspaper")
     end(p)
+    print("  handed over:", [(k, v.get("why")) for k, v in saved("unfit").items() if "wiki" in k] if (DATA / "unfit.json").exists() else sorted(files(DATA)), flush=True)
+    p = start("https://en.wikipedia.org/wiki/Newspaper", GSK_RENDERER="cairo")
+    title("the same without the graphics card", r"^Newspaper.* - Pane$", 60)
+    time.sleep(4)
+    memory(p, "Wikipedia, Newspaper, drawn without the graphics card")
+    end(p)
     p = start("https://www.youtube.com/")
     title("YouTube opens", r"YouTube.* - Pane$", 60)
     time.sleep(12)
@@ -383,7 +401,7 @@ def the_web():
 
 def dark():
     print("== dark, and tabs that rest", flush=True)
-    p = start(SITE + "/article", GTK_THEME="Adwaita:dark", PANE_REST_AFTER="5")
+    p = start("--data", str(home / "dark"), SITE + "/article", GTK_THEME="Adwaita:dark", PANE_REST_AFTER="5")
     title("dark", r"^A quiet article - Pane$")
     shot("dark-article")
     key("ctrl+t")
@@ -412,6 +430,7 @@ def dark():
 
 
 wm = subprocess.Popen(["openbox", "--sm-disable"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+glass = subprocess.Popen(["picom", "--backend", "xrender", "--config", "/dev/null"], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1)
 for part in (usual, private, the_web, dark):
     try:
@@ -421,8 +440,12 @@ for part in (usual, private, the_web, dark):
         shot(f"bad-{part.__name__}")
         check(f"{part.__name__} went to its end", False, repr(e))
     # What one part leaves open must not disturb the next.
-    subprocess.run(["pkill", "-x", "pane"])
-    time.sleep(1.5)
+    for p in started:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+    time.sleep(1)
+glass.terminate()
 wm.terminate()
 log = OUT / "program.txt"
 if log.exists():
