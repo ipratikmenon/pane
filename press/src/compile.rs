@@ -79,6 +79,11 @@ pub fn decode(raw: Vec<u8>, charset: Option<&str>) -> String {
         "euc-kr" | "ks_c_5601-1987" => 949,
         _ => 0,
     };
+    #[cfg(unix)]
+    if let Some(e) = name.as_deref().filter(|_| page != 0).and_then(|n| encoding_rs::Encoding::for_label(n.as_bytes())) {
+        return e.decode_without_bom_handling(&raw).0.into_owned();
+    }
+    #[cfg(windows)]
     if page != 0 {
         use windows::Win32::Globalization::{MultiByteToWideChar, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
         let f = MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0);

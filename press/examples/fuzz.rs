@@ -309,6 +309,7 @@ fn main() {
     let mut a = std::env::args().skip(1).filter_map(|x| x.parse::<u64>().ok());
     let (seed, seconds, only) = (a.next().unwrap_or(1), a.next().unwrap_or(30), a.next());
     // Pictures are read by Windows, which wants this.
+    #[cfg(windows)]
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
     }
