@@ -239,6 +239,16 @@ define_class!(
             true
         }
 
+        /// AppKit puts the window's buttons back when it lays out the title bar, which is done by now.
+        #[unsafe(method(viewWillDraw))]
+        fn will_draw(&self) {
+            // SAFETY: the same method of the superclass.
+            let _: () = unsafe { msg_send![super(self), viewWillDraw] };
+            if let Some(a) = app() {
+                self.lights(&a);
+            }
+        }
+
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, dirty: NSRect) {
             if let Some(a) = app() {

@@ -44,6 +44,15 @@ class Web(http.server.BaseHTTPRequestHandler):
             kind, body = "image/png", ICON
         if p == "/file.bin":
             kind, body, extra = "application/octet-stream", b"0123456789" * 1000, {"Content-Disposition": 'attachment; filename="../pane file.bin"'}
+        if p == "/lock":
+            if "Authorization" in self.headers:
+                body = "<title>Unlocked</title>"
+            else:
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="test"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if body is None:
             self.send_error(404)
             return
@@ -255,6 +264,15 @@ if check(a.until(lambda s, t: s["alert"], 5), "a question of a page is a sheet")
     a.say("answer OK")
     check(a.until(lambda s, t: t["title"] == "asked: true", 5), "and gets its answer", a.tab()["title"])
 
+a.say("js location.href='/lock';1")
+if check(a.until(lambda s, t: s["alert"] and "asks for a name" in s["alert"], 5), "a site that wants a password asks for it", a.state["alert"]):
+    a.say("type someone")
+    a.shot("login")
+    a.say("answer Sign In")
+    check(a.until(lambda s, t: t["title"] == "Unlocked", 5), "and gets it", a.tab()["title"])
+a.click("Back")
+a.until(lambda s, t: t["title"] == "Made by script" and not t["loading"], 5)
+
 downloads = HOME / "Downloads"
 for f in downloads.glob("*pane file*"):
     f.unlink()
@@ -273,6 +291,8 @@ for u in ("https://en.wikipedia.org/wiki/Newspaper", "https://doc.rust-lang.org/
     a.say("go " + u)
     a.until(lambda s, t: t["title"] and not t["loading"] and t["title"] != "New tab" and s["icons"], 40)
     time.sleep(1)
+    if "rust" in u:
+        a.shot("book")
     if "wikipedia" in u:
         t = a.tab()
         check(t["press"] and t["title"].startswith("Newspaper"), "Wikipedia opens in the reading engine", t)
@@ -302,8 +322,9 @@ check(s and any("Rust" in l for l in s["menu"]), "searching leaves what was aske
 check(a.say("type ")["ok"], "and the field keeps the keys")
 a.shot("tabmenu-search")
 a.say("key down")
+a.say("key up")
 a.say("key return")
-check(a.until(lambda s, t: "rust-lang" in t["url"] and not s["menu"]), "arrow and Return open the closed tab again", a.tab()["url"])
+check(a.until(lambda s, t: "rust-lang" in t["url"] and not s["menu"]), "arrows and Return open the closed tab again", a.tab()["url"])
 a.say("run Tabs")
 a.say("key escape")
 check(a.until(lambda s, t: s["menu"] is None, 3), "Escape closes the menu")
@@ -402,6 +423,11 @@ for _ in range(90):
     time.sleep(1)
 print("   rules of WebKit: %s; %s" % (a.state["rules"], sorted(p.name for p in (data / "filters").glob("*"))))
 check(a.state["rules"] not in (None, "starter"), "the full lists are in use")
+# The menu with the dots. While it is open the program still answers.
+a.click("Menu")
+a.shot("menu")
+a.say("key escape")
+time.sleep(1)
 check(a.quit(), "it ends well")
 
 # ---- a private window ----

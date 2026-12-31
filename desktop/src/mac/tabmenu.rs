@@ -459,6 +459,14 @@ impl App {
         }
     }
 
+    /// Light or dark has changed while the menu is open.
+    pub fn recolour_menu(&self) {
+        if let Some(m) = self.menu.borrow_mut().as_mut() {
+            let lines = std::mem::take(&mut m.lines);
+            m.arrange(self, lines);
+        }
+    }
+
     pub fn menu_query(&self, q: &str) {
         self.core.borrow_mut().look.query = q.into();
         self.renew_menu();

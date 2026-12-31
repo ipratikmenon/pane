@@ -28,6 +28,7 @@ impl Bar {
         b.setTitlePosition(NSTitlePosition::NoTitle);
         b.setCornerRadius(9.0);
         b.setBorderWidth(1.0);
+        b.setContentViewMargins(NSSize::ZERO);
         let field = plain_field(a.mtm, "Find in page");
         field.setFrame(rect(14.0, 11.0, 150.0, 18.0));
         // SAFETY: the delegate lives as long as the program.
@@ -81,6 +82,7 @@ impl App {
     }
 
     pub fn find_open(&self) {
+        self.close_menu();
         let b = self.bar();
         // Pages are added later than the bar, and must not cover it.
         b.back.removeFromSuperview();

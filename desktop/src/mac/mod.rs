@@ -917,7 +917,10 @@ impl App {
             self.field.setStringValue(&NSString::from_str(&url));
         }
         // Not drawn, but read out, and shown by Mission Control and the Window menu.
-        self.window.setTitle(&NSString::from_str(&if self.private { format!("{title} (Private)") } else { title }));
+        let title = if self.private { format!("{title} (Private)") } else { title };
+        if self.window.title().to_string() != title {
+            self.window.setTitle(&NSString::from_str(&title));
+        }
         self.renew_menu();
         if any && !self.spinning.replace(true) {
             spin();
@@ -934,6 +937,9 @@ impl App {
             for p in all {
                 p.look(|v| v.dark(dark));
             }
+        }
+        if turned {
+            self.recolour_menu();
         }
         self.find_look();
         self.stage.setNeedsDisplay(true);
@@ -962,6 +968,7 @@ impl App {
         b.setTitlePosition(NSTitlePosition::NoTitle);
         b.setCornerRadius(8.0);
         b.setBorderWidth(1.0);
+        b.setContentViewMargins(NSSize::ZERO);
         b.setFillColor(&draw::color(p.tab));
         b.setBorderColor(&draw::color(p.tab_line));
         let l = NSTextField::labelWithString(&NSString::from_str(text), self.mtm);
